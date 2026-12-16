@@ -45,6 +45,11 @@
       const selectedScriptId = ref('');
       const scriptParamValues = reactive({});
       const scriptPreview = ref('');
+      // 确认弹窗要展示「真正会执行的内容」。库模式的正文由服务端渲染，
+      // 绝不能显示 form.script（那是手写模式残留的草稿，会让人误以为执行手写脚本）。
+      const confirmScript = ref('');
+      const confirmSource = ref('');
+      const confirmLoading = ref(false);
       const currentScript = computed(() =>
         scripts.value.find(s => s.id === selectedScriptId.value) || null);
       const scriptParams = computed(() => (currentScript.value && currentScript.value.params) || []);
@@ -284,17 +289,27 @@
         if (el && !el.contains(e.target)) closeScriptCombo();
       }
 
-      async function previewScript() {
-        if (!selectedScriptId.value) { showToast('请先选择脚本', 'error'); return; }
+      function collectScriptParams() {
         const params = {};
         scriptParams.value.forEach(p => {
           const v = scriptParamValues[p.key];
           if (v !== undefined && v !== '') params[p.key] = String(v);
         });
+        return params;
+      }
+
+      // 走服务端渲染接口，拿到的就是真正会下发到目标机的正文（含参数快照头）
+      async function fetchRenderedScript() {
         const data = await api('/api/bastion/scripts/preview?id=' + encodeURIComponent(selectedScriptId.value) +
-          '&params=' + encodeURIComponent(JSON.stringify(params)));
-        if (!data) return;
-        scriptPreview.value = data.content || '';
+          '&params=' + encodeURIComponent(JSON.stringify(collectScriptParams())));
+        return data ? String(data.content || '') : null;
+      }
+
+      async function previewScript() {
+        if (!selectedScriptId.value) { showToast('请先选择脚本', 'error'); return; }
+        const rendered = await fetchRenderedScript();
+        if (rendered === null) return;
+        scriptPreview.value = rendered;
         showToast('已按当前参数渲染预览');
       }
 
@@ -331,7 +346,8 @@
         confirmRun();
       }
 
-      function confirmRun() {
+      async function confirmRun() {
+        if (confirmLoading.value) return;
         if (selectedIds.value.length === 0) { showToast('请先选择目标主机', 'error'); return; }
         // 凭证前置校验：没选、无可用凭证、或所选凭证已失效时先提示，不提交到后端再报错
         if (credentials.value.length === 0) {
@@ -365,6 +381,26 @@
         if (Number(form.timeout_sec) < 1 || Number(form.timeout_sec) > Number(options.value.max_timeout_sec)) {
           showToast('超时需在 1 - ' + options.value.max_timeout_sec + ' 秒之间', 'error'); return;
         }
+
+        // 库模式先向服务端要一份渲染后的正文再弹确认框：既能显示真正会执行的内容，
+        // 也把后端的参数校验/渲染错误提前暴露在这里，避免确认后才报错。
+        if (mode.value === 'library') {
+          confirmLoading.value = true;
+          try {
+            const rendered = await fetchRenderedScript();
+            if (rendered === null) return;
+            confirmScript.value = rendered;
+            const s = currentScript.value;
+            confirmSource.value = '脚本库 · ' +
+              (s ? (s.category ? s.category + ' / ' : '') + s.name + '（' + s.id + '）' : selectedScriptId.value) +
+              ' · 按当前参数由服务端渲染';
+          } finally {
+            confirmLoading.value = false;
+          }
+        } else {
+          confirmScript.value = form.script;
+          confirmSource.value = '手写脚本';
+        }
         lastError.value = '';
         confirmVisible.value = true;
       }
@@ -388,13 +424,9 @@
           timeout_sec: Number(form.timeout_sec) || 300,
         };
         if (mode.value === 'library') {
+          // 库模式只提交 script_id + params，不带 form.script；正文由后端读文件渲染
           payload.script_id = selectedScriptId.value;
-          const params = {};
-          scriptParams.value.forEach(p => {
-            const v = scriptParamValues[p.key];
-            if (v !== undefined && v !== '') params[p.key] = String(v);
-          });
-          payload.params = params;
+          payload.params = collectScriptParams();
         } else {
           payload.script = form.script;
         }
@@ -588,6 +620,7 @@
         isSelected, toggleHost, clearSelection, selectAllFiltered,
         credentials, options, form, displayIp, fetchAssets,
         submitting, lastError, confirmVisible, confirmRun, doRun, cancelTask,
+        confirmScript, confirmSource, confirmLoading,
         mode, scripts, selectedScriptId, scriptParamValues, scriptPreview,
         currentScript, scriptParams, fetchScripts, onScriptChange, previewScript, retryFailed,
         scriptComboOpen, scriptComboEl, scriptSearch, scriptHlIndex,

@@ -38,6 +38,8 @@
     bastionAssets: '/assets/pages/ecs.html', // 堡垒机资产页已合并进 ECS 实例页
     batchExec: '/assets/pages/batch-exec.html',
     scripts: '/assets/pages/scripts.html',
+    architecture: '/assets/pages/architecture.html',
+    sslCertificates: '/assets/pages/ssl-certificates.html',
     bastionGroups: '/bastion/groups',
     bastionCredentials: '/bastion/credentials',
     bastionTerminal: '/bastion/terminal',
@@ -56,6 +58,7 @@
       { label: '域名管理', path: ROUTES.domains, count: '域名资产' },
       { label: 'DNS解析', path: ROUTES.dnsDomains, count: '解析管理' },
       { label: 'CDN域名', path: ROUTES.cdnDomains, count: '加速域名' },
+      { label: 'SSL证书', path: ROUTES.sslCertificates, count: '证书 / CSR · 实时查询' },
     ] },
     { key: 'compute', title: '计算', icon: 'fas fa-server', items: [
       { label: '云服务器 ECS', path: ROUTES.ecs, count: '实例管理' },
@@ -70,6 +73,7 @@
     ] },
     { key: 'resource', title: '资源', icon: 'fas fa-cubes', items: [
       { label: '资源包', path: ROUTES.resourcePackages, count: '资源包管理' },
+      { label: '架构图', path: ROUTES.architecture, count: '架构绘制 · 原型' },
     ] },
     { key: 'accounts', title: '账号与用户', icon: 'fas fa-users', items: [
       { label: '云平台账号', path: ROUTES.accounts, count: '账号管理' },
@@ -93,14 +97,15 @@
   const USER_KEY = 'cloud_user';
   const ROLE_KEY = 'cloud_role';
   const TOKEN_EXP_KEY = 'cloud_token_exp';
-  const IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+  const IDLE_TIMEOUT_KEY = 'cloud_idle_timeout_ms';
+  let IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 默认 24h，登录后由服务端下发覆盖
   const ACTIVITY_EVENTS = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
   let _lastActivity = Date.now();
   let _tokenCheckTimer = null;
 
   function recordActivity() { _lastActivity = Date.now(); }
   function clearAuthStorage() {
-    [TOKEN_KEY, USER_KEY, ROLE_KEY, TOKEN_EXP_KEY].forEach(k => localStorage.removeItem(k));
+    [TOKEN_KEY, USER_KEY, ROLE_KEY, TOKEN_EXP_KEY, IDLE_TIMEOUT_KEY].forEach(k => localStorage.removeItem(k));
   }
   function checkSessionValid() {
     if (!localStorage.getItem(TOKEN_KEY)) return false;
@@ -503,7 +508,11 @@
     global.addEventListener('auth:unauthorized', onUnauthorized);
 
     onMounted(() => {
-      if (isLoggedIn.value) startSessionGuard();
+      if (isLoggedIn.value) {
+        const savedIdle = parseInt(localStorage.getItem(IDLE_TIMEOUT_KEY) || '', 10);
+        if (Number.isFinite(savedIdle) && savedIdle > 0) IDLE_TIMEOUT_MS = savedIdle;
+        startSessionGuard();
+      }
       initNavDirCollapse();
     });
     onUnmounted(() => {

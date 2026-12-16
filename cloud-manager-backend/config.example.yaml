@@ -25,6 +25,16 @@ redis:
 frontend:
   dir: "../cloud-manager-front"
 
+# 登录会话策略
+session:
+  # 会话绝对有效期（小时）：到期后无论是否操作都必须重新登录。默认 168=7 天。
+  # 服务端在 token 里写入 expireAt 并强制校验，改这里对已签发的 token 不生效（需重新登录）。
+  max_age_hours: 168
+  # 无操作自动退出（小时）：最后一次操作后超过此值即失效。默认 24=1 天。
+  # 前端守卫按此值自动退出；服务端 AuthMiddleware 同时强制校验（内存活动表，重启后从首次请求重新计时）。
+  # 注意：WebSocket 终端建立后不再走 HTTP 中间件，其空闲由 bastion.session_timeout 控制。
+  idle_timeout_hours: 24
+
 # 堡垒机（SSH 资产管理），不需要时关闭可节省资源
 bastion:
   enabled: false               # 是否启用堡垒机功能（默认关闭，需要 SSH 终端/SFTP 时改为 true）

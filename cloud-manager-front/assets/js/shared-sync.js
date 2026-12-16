@@ -99,6 +99,45 @@
   var app = null;
   var vm = null;
 
+  // 账号列表模块级缓存：打开弹窗秒出，后台静默刷新（TTL 内不重复置 loading）
+  var ACCOUNT_TTL = 60 * 1000;
+  var accountCache = { ts: 0, list: null };
+  var lastAppliedIds = '';
+
+  function applyAccounts(list) {
+    if (!vm) return;   // 预热时弹窗尚未挂载，只更新缓存不动视图
+    var ids = list.map(function (a) { return a.account_id; }).join(',');
+    vm.list = list;
+    // 列表有变化才重置勾选，避免后台刷新把用户手动取消的勾选又选回去
+    if (ids !== lastAppliedIds) {
+      lastAppliedIds = ids;
+      vm.selected = list.map(function (a) { return a.account_id; });
+    }
+  }
+
+  function fetchAccounts(silent) {
+    if (!vm) silent = true;   // 弹窗未挂载（预热场景）一律静默，失败不弹 toast
+    if (!silent) vm.loading = true;
+    // 后端 GetAccountList 的 size 上限为 100，超过会被重置成 10
+    return authFetch('/api/account/?size=100')
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        if (json.code !== 0) {
+          if (!silent) toast(json.msg || '账号列表加载失败，请重新登录后再试', 'error');
+          return;
+        }
+        var list = (json.data.list || []).filter(function (a) {
+          return a.enabled === 1 || a.enabled === true;
+        });
+        accountCache = { ts: Date.now(), list: list };
+        applyAccounts(list);
+      })
+      .catch(function () {
+        if (!silent && vm) toast('账号列表加载失败，请检查网络或登录态', 'error');
+      })
+      .then(function () { if (vm) vm.loading = false; });
+  }
+
   function ensureMounted() {
     if (app) return;
     var creator = (window.Vue && window.Vue.createApp)
@@ -117,6 +156,7 @@
           typeName: '',
           list: [],
           selected: [],
+          loading: false,
           running: false,
           onDone: null,
         };
@@ -177,18 +217,24 @@
         '      <button class="btn-close" @click="close">&times;</button>',
         '    </div>',
         '    <div class="modal-body">',
-        '      <p class="text-gray text-sm" style="margin:0 0 14px;">勾选要同步的账号（默认全选）；未勾选的不会同步。云平台不支持某资源时会自动跳过。</p>',
-        '      <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #d0d7de; border-radius:8px; margin-bottom:8px; cursor:pointer; font-weight:600;">',
-        '        <input type="checkbox" :checked="allSelected" @change="toggleAll" style="width:16px;height:16px;" />',
+        '      <p class="text-gray text-sm" style="margin:0 0 12px;">勾选要同步的账号（默认全选）；未勾选的不会同步。云平台不支持某资源时会自动跳过。</p>',
+        '      <label class="sync-all" v-if="list.length">',
+        '        <input type="checkbox" :checked="allSelected" @change="toggleAll" />',
         '        <span>全选（{{ selected.length }}/{{ list.length }}）</span>',
         '      </label>',
-        '      <div style="max-height:320px; overflow-y:auto;">',
-        '        <label v-for="a in list" :key="a.id" style="display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #e8e8e8; border-radius:8px; margin-bottom:6px; cursor:pointer; font-weight:normal;">',
-        '          <input type="checkbox" :value="a.account_id" v-model="selected" style="width:16px;height:16px;" />',
-        '          <span>{{ a.name }}</span>',
-        '          <span class="tag tag-platform" style="margin-left:auto;">{{ platformLabel(a.platform) }}</span>',
+        '      <div class="sync-list">',
+        '        <label class="sync-item" v-for="a in list" :key="a.id">',
+        '          <input type="checkbox" :value="a.account_id" v-model="selected" />',
+        '          <span class="sync-name">{{ a.name }}</span>',
+        '          <span class="tag tag-platform tag-push">{{ platformLabel(a.platform) }}</span>',
+        '          <span class="tag" :class="a.site === \'intl\' ? \'tag-offline\' : \'tag-success\'">{{ a.site === \'intl\' ? \'国际站\' : \'国内站\' }}</span>',
         '        </label>',
-        '        <p v-if="list.length === 0" class="text-gray text-sm text-center py-20">没有可用的启用账号</p>',
+        '        <div v-if="loading" class="sync-skeleton">',
+        '          <div class="sk"></div>',
+        '          <div class="sk"></div>',
+        '          <div class="sk"></div>',
+        '        </div>',
+        '        <p v-else-if="list.length === 0" class="text-gray text-sm sync-empty">没有可用的启用账号</p>',
         '      </div>',
         '    </div>',
         '    <div class="modal-footer">',
@@ -215,24 +261,21 @@
       vm.type = opts.type || '';
       vm.typeName = opts.typeName || '';
       vm.onDone = opts.onDone || null;
-      vm.list = [];
-      vm.selected = [];
       vm.running = false;
       vm.visible = true;
-      // 后端 GetAccountList 的 size 上限为 100，超过会被重置成 10
-      authFetch('/api/account/?size=100')
-        .then(function (r) { return r.json(); })
-        .then(function (json) {
-          if (json.code !== 0) {
-            toast(json.msg || '账号列表加载失败，请重新登录后再试', 'error');
-            return;
-          }
-          vm.list = (json.data.list || []).filter(function (a) {
-            return a.enabled === 1 || a.enabled === true;
-          });
-          vm.selected = vm.list.map(function (a) { return a.account_id; });
-        })
-        .catch(function () { toast('账号列表加载失败，请检查网络或登录态', 'error'); });
+      // 缓存有效先秒开，再后台静默刷新；无缓存则显示骨架等待加载
+      var fresh = !!accountCache.list && (Date.now() - accountCache.ts < ACCOUNT_TTL);
+      if (fresh) {
+        applyAccounts(accountCache.list);
+      } else {
+        vm.list = [];
+        vm.selected = [];
+        lastAppliedIds = '';
+      }
+      fetchAccounts(fresh);
     },
   };
+
+  // 已登录时提前预热账号列表，首次打开弹窗也能秒出
+  setTimeout(function () { if (token()) fetchAccounts(true); }, 2500);
 })();

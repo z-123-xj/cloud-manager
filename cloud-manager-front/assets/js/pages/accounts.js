@@ -22,6 +22,10 @@
       const accountModalVisible = ref(false);
       const accountEditing = ref(false);
       const accountEditingId = ref(null);
+      const accountSecretVisible = ref(false);
+      const accountSecretLoading = ref(false);
+      const accountSecretAccount = ref(null);
+      const accountSecretValue = ref('');
 
       const accountFilters = reactive({ keyword: '', platform: '', site: '' });
       const accountForm = reactive({
@@ -153,6 +157,27 @@
         } catch (e) { showToast('网络请求失败', 'error'); }
       }
 
+      async function showAccountSecret(item) {
+        accountSecretAccount.value = item;
+        accountSecretValue.value = '';
+        accountSecretLoading.value = true;
+        accountSecretVisible.value = true;
+        try {
+          const res = await authFetch('/api/account/' + item.id + '?reveal_secret=true');
+          const json = await res.json();
+          if (json.code === 401) { logout(); return; }
+          if (json.code === 0) {
+            accountSecretValue.value = json.data.access_secret || '';
+          } else {
+            showToast(json.msg || '获取 Secret 失败', 'error');
+          }
+        } catch (e) {
+          showToast('网络请求失败', 'error');
+        } finally {
+          accountSecretLoading.value = false;
+        }
+      }
+
       function accountSearch() {
         accountPage.value = 1;
         accountPageInput.value = 1;
@@ -186,8 +211,9 @@
       return {
         accountLoading, accountSaving, accountList2, accountPage, accountSize, accountTotal,
         accountPageInput, accountModalVisible, accountEditing, accountFilters, accountForm,
+        accountSecretVisible, accountSecretLoading, accountSecretAccount, accountSecretValue,
         accountTotalPages, formatDate, accountPlatformLabel, accountSiteLabel,
-        onAccountPlatformChange, openAccountModal, saveAccount, deleteAccount,
+        onAccountPlatformChange, openAccountModal, saveAccount, deleteAccount, showAccountSecret,
         accountSearch, accountResetFilters, accountOnSizeChange, accountGoPage, accountJumpPage,
       };
     },

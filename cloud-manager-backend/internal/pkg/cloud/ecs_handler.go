@@ -3,6 +3,7 @@ package cloud
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,8 +39,27 @@ func GetEcsFilterOptions(c *gin.Context) {
 	}
 	regionQuery.Distinct("region_name").Pluck("region_name", &regions)
 
-	var accountOptions []accountOption
-	models.DB.Raw("SELECT DISTINCT account_name AS name, platform FROM ecs_instances ORDER BY platform, account_name").Scan(&accountOptions)
+	// 目录名实时取 cloud_accounts，跟随账号管理改名（业务表仅用于筛出有资源的账号）
+	accountOptions := accountOptionsFromTable("ecs_instances")
+	platformSet := make(map[string]bool, len(accountOptions))
+	for _, a := range accountOptions {
+		platformSet[a.Platform] = true
+	}
+	platforms = platforms[:0]
+	for p := range platformSet {
+		platforms = append(platforms, p)
+	}
+	// accounts 列表（旧字段，兼容其它调用方）也用实时名
+	accounts = accounts[:0]
+	seenAcc := make(map[string]bool, len(accountOptions))
+	for _, a := range accountOptions {
+		if !seenAcc[a.Name] {
+			seenAcc[a.Name] = true
+			accounts = append(accounts, a.Name)
+		}
+	}
+	sort.Strings(platforms)
+	sort.Strings(accounts)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,

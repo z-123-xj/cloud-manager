@@ -1,6 +1,7 @@
 package login
 
 import (
+	"cloud-manager-backend/internal/config"
 	"cloud-manager-backend/internal/models"
 	"cloud-manager-backend/pkg/utils"
 	"fmt"
@@ -8,10 +9,43 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+// sessionActivity 记录每个 token 的最后活动时间，用于服务端强制空闲过期。
+// key 为 token 原文；每次带 token 的 HTTP 请求都会刷新。进程重启后清空，
+// token 仍有效但会从首次请求重新计时；不引入 Redis/DB 依赖。
+var sessionActivity = struct {
+	sync.RWMutex
+	last map[string]time.Time
+}{last: make(map[string]time.Time)}
+
+var lastActivitySweep time.Time
+
+// touchSessionActivity 刷新 token 活动时间；返回 false 表示已超过空闲上限。
+func touchSessionActivity(token string, idle time.Duration) bool {
+	now := time.Now()
+	sessionActivity.Lock()
+	defer sessionActivity.Unlock()
+	if last, ok := sessionActivity.last[token]; ok && now.Sub(last) > idle {
+		delete(sessionActivity.last, token)
+		return false
+	}
+	sessionActivity.last[token] = now
+	// 定期清理，避免无界增长
+	if now.Sub(lastActivitySweep) > 10*time.Minute {
+		for k, t := range sessionActivity.last {
+			if now.Sub(t) > idle {
+				delete(sessionActivity.last, k)
+			}
+		}
+		lastActivitySweep = now
+	}
+	return true
+}
 
 // LoginRequest 登录请求
 type LoginRequest struct {
@@ -94,7 +128,8 @@ func Login(c *gin.Context) {
 	}
 
 	// 生成 token（AES 加密: "userID:role:过期时间戳"）
-	expireAt := time.Now().Add(24 * time.Hour).Unix()
+	sessionCfg := config.GetSessionConfig()
+	expireAt := time.Now().Add(time.Duration(sessionCfg.MaxAgeHours) * time.Hour).Unix()
 	tokenPlain := fmt.Sprintf("%d:%s:%d", user.ID, user.Role, expireAt)
 	token, err := utils.Encrypt(tokenPlain)
 	if err != nil {
@@ -111,8 +146,9 @@ func Login(c *gin.Context) {
 			"user_id":    user.ID,
 			"username":   user.Username,
 			"email":      user.Email,
-			"role":       user.Role,
-			"expires_at": expireAt,
+			"role":             user.Role,
+			"expires_at":       expireAt,
+			"idle_timeout_ms":  int64(sessionCfg.IdleTimeoutHours) * 60 * 60 * 1000,
 		},
 	})
 }
@@ -177,6 +213,14 @@ func AuthMiddleware(c *gin.Context) {
 	userID, role, ok := ParseToken(token)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "令牌无效或已过期"})
+		c.Abort()
+		return
+	}
+
+	// 服务端空闲校验：超过配置的无操作时长即失效（前端守卫之外的真实强制）
+	sessionCfg := config.GetSessionConfig()
+	if sessionCfg.IdleTimeoutHours > 0 && !touchSessionActivity(token, time.Duration(sessionCfg.IdleTimeoutHours)*time.Hour) {
+		c.JSON(http.StatusUnauthorized, gin.H{"code": 401, "msg": "长时间未操作，会话已过期，请重新登录"})
 		c.Abort()
 		return
 	}

@@ -7,7 +7,7 @@
   <title>云管平台</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☁️</text></svg>" />
   <script src="/assets/js/vue.global.prod.js"></script>
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261110b" />
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261116b" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5/css/xterm.css" />
   <script src="https://cdn.jsdelivr.net/npm/xterm@5/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8/lib/xterm-addon-fit.js"></script>
@@ -163,6 +163,7 @@
                     <li><a class="submenu-link" :class="{ active: currentTab === 'domains' }" :href="'/assets/pages/domains.html'" @click.prevent="goTab('/assets/pages/domains.html')" title="域名管理"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg></span>域名管理</a></li>
                     <li><a class="submenu-link" :class="{ active: currentTab === 'dnsDomains' }" :href="'/assets/pages/dns.html'" @click.prevent="goTab('/assets/pages/dns.html')" title="DNS解析"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM4 17v-2h16v2H4zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM4 7V5h16v2H4z"/></svg></span>DNS解析</a></li>
                     <li><a class="submenu-link" :class="{ active: currentTab === 'cdnDomains' }" :href="'/assets/pages/cdn.html'" @click.prevent="goTab('/assets/pages/cdn.html')" title="CDN域名"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/></svg></span>CDN域名</a></li>
+                    <li><a class="submenu-link" :href="'/assets/pages/ssl-certificates.html'" @click.prevent="goTab('/assets/pages/ssl-certificates.html')" title="SSL证书"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg></span>SSL证书</a></li>
                   </ul>
                 </li>
               </ul>
@@ -196,6 +197,7 @@
                   </a>
                   <ul class="submenu" v-show="sidebarResourceOpen">
                     <li><a class="submenu-link" :class="{ active: currentTab === 'resourcePackages' }" :href="'/assets/pages/resource-packages.html'" @click.prevent="goTab('/assets/pages/resource-packages.html')" title="资源包"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M20 2H4c-1 0-2 .9-2 2v3.01h2V4h16v3.01h2V4c0-1.1-1-2-2-2zM2 18c0 1.1 1 2 2 2h16c1 0 2-.9 2-2V7H2v11zM13 9l1 1 3-3-1-1-3 3zM3 13h8v2H3v-2zm0 4h8v2H3v-2zm10 0h8v2h-8v-2zm0-4h8v2h-8v-2z"/></svg></span>资源包</a></li>
+                    <li><a class="submenu-link" :href="'/assets/pages/architecture.html'" @click.prevent="goTab('/assets/pages/architecture.html')" title="架构图"><span class="sub-icon"><svg viewBox="0 0 24 24"><path d="M9 2h6v5H9V2zM2 10h5v5H2v-5zm15 0h5v5h-5v-5zM11 7h2v2h-2V7zM4.5 10h15v1h-15v-1zM9 16h6v5H9v-5z"/></svg></span>架构图</a></li>
                   </ul>
                 </li>
               </ul>
@@ -1832,7 +1834,7 @@
               <!-- MX优先级 -->
               <div class="dns-form-group" v-if="dnsForm.type === 'MX'">
                 <label>MX优先级</label>
-                <input type="number" class="input input-full" v-model.number="dnsForm.priority" placeholder="如 10" min="1" max="50" />
+                <input type="number" class="input input-full" v-model.number="dnsForm.priority" placeholder="如 10（0 表示最高优先级）" min="0" max="65535" />
               </div>
             </div>
           </div>
@@ -2020,18 +2022,24 @@
             <button class="btn-close" @click="resourceSyncVisible = false">&times;</button>
           </div>
           <div class="modal-body">
-            <p class="text-gray text-sm" style="margin:0 0 14px;">勾选要同步的账号（默认全选）；未勾选的不会同步。云平台不支持某资源时会自动跳过。</p>
-            <label style="display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #d0d7de; border-radius:8px; margin-bottom:8px; cursor:pointer; font-weight:600;">
-              <input type="checkbox" v-model="resourceSyncAll" style="width:16px;height:16px;" />
+            <p class="text-gray text-sm" style="margin:0 0 12px;">勾选要同步的账号（默认全选）；未勾选的不会同步。云平台不支持某资源时会自动跳过。</p>
+            <label class="sync-all" v-if="resourceSyncList.length">
+              <input type="checkbox" v-model="resourceSyncAll" />
               <span>全选（{{ resourceSyncSelected.length }}/{{ resourceSyncList.length }}）</span>
             </label>
-            <div style="max-height:320px; overflow-y:auto;">
-              <label v-for="a in resourceSyncList" :key="a.id" style="display:flex; align-items:center; gap:8px; padding:8px 12px; border:1px solid #e8e8e8; border-radius:8px; margin-bottom:6px; cursor:pointer; font-weight:normal;">
-                <input type="checkbox" :value="a.account_id" v-model="resourceSyncSelected" style="width:16px;height:16px;" />
-                <span>{{ a.name }}</span>
-                <span class="tag tag-platform" style="margin-left:auto;">{{ accountPlatformLabel(a.platform) }}</span>
+            <div class="sync-list">
+              <label class="sync-item" v-for="a in resourceSyncList" :key="a.id">
+                <input type="checkbox" :value="a.account_id" v-model="resourceSyncSelected" />
+                <span class="sync-name">{{ a.name }}</span>
+                <span class="tag tag-platform tag-push">{{ accountPlatformLabel(a.platform) }}</span>
+                <span class="tag" :class="a.site === 'intl' ? 'tag-offline' : 'tag-success'">{{ accountSiteLabel(a.site) }}</span>
               </label>
-              <p v-if="resourceSyncList.length === 0" class="text-gray text-sm text-center py-20">没有可用的启用账号</p>
+              <div v-if="resourceSyncLoading" class="sync-skeleton">
+                <div class="sk"></div>
+                <div class="sk"></div>
+                <div class="sk"></div>
+              </div>
+              <p v-else-if="resourceSyncList.length === 0" class="text-gray text-sm sync-empty">没有可用的启用账号</p>
             </div>
           </div>
           <div class="modal-footer">
@@ -2312,6 +2320,6 @@
   <div v-if="bastionNetDrpOpen||bastionCredDrpOpen||bastionConnectCredDrpOpen" class="drp-backdrop" @click="bastionNetDrpOpen=false;bastionCredDrpOpen=false;bastionConnectCredDrpOpen=false" @wheel.prevent></div>
   </div>
 
-  <script src="/assets/js/app.js?v=20261112a"></script>
+  <script src="/assets/js/app.js?v=20261210a"></script>
 </body>
 </html>

@@ -34,8 +34,16 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;o
 .hp-loading{padding:20px;text-align:center;color:#888;font-size:13px}
 .ta{flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden}
 .tb-bar{display:flex;background:#252526;border-bottom:1px solid #333;flex-shrink:0;overflow-x:auto;min-height:32px}
-.tb-tab{display:flex;align-items:center;gap:4px;padding:5px 10px;font-size:12px;color:#999;cursor:pointer;border-right:1px solid #333;white-space:nowrap;flex-shrink:0}
+.tb-tab{display:flex;align-items:center;gap:4px;padding:5px 10px;font-size:12px;color:#999;cursor:grab;border-right:1px solid #333;white-space:nowrap;flex-shrink:0;position:relative;user-select:none;-webkit-user-select:none}
+.tb-tab:active{cursor:grabbing}
+.tb-tab .tb-name{cursor:grab}
+.tb-tab .tb-grip{font-size:11px;color:#666;line-height:1;cursor:grab;user-select:none}
+.tb-tab:hover .tb-grip{color:#aaa}
 .tb-tab.active{background:#1e1e1e;color:#fff;border-bottom:2px solid #4285f4}
+.tb-tab.dragging{opacity:.45}
+.tb-tab.drop-before::before,.tb-tab.drop-after::after{content:"";position:absolute;top:2px;bottom:2px;width:2px;background:#4285f4;border-radius:1px}
+.tb-tab.drop-before::before{left:-1px}
+.tb-tab.drop-after::after{right:-1px}
 .tb-tab .tb-close{font-size:14px;line-height:1;opacity:.5;cursor:pointer;padding:0 2px}
 .tb-tab .tb-close:hover{opacity:1;color:#ea4335}
 .tb-tab .tb-dot{width:6px;height:6px;border-radius:50%}
@@ -272,11 +280,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;o
   </div>
   <div class="ta">
     <div class="tb-bar" v-if="tabs.length">
-      <div v-for="(t, i) in tabs" :key="t.id" class="tb-tab" :class="{ active: i === activeTab }" @click="switchTab(i)" @contextmenu.prevent="openTabMenu($event, i)">
+      <div v-for="t in orderedTabs" :key="t.id" class="tb-tab" :class="{ active: tabIndex(t) === activeTab, dragging: dragTabId === t.id, 'drop-before': dragOverId === t.id && dropBefore && dragTabId !== t.id, 'drop-after': dragOverId === t.id && !dropBefore && dragTabId !== t.id }" draggable="true" title="按住可拖动排序" @dragstart="onTabDragStart($event, t)" @dragover="onTabDragOver($event, t)" @drop="onTabDrop($event, t)" @dragend="onTabDragEnd" @click="switchTab(tabIndex(t))" @contextmenu.prevent="openTabMenu($event, tabIndex(t))">
+        <span class="tb-grip" title="拖动排序">⠿</span>
         <span class="tb-dot" :class="t.status==='已连接'?'connected':(t.status==='连接中'||t.status==='握手中'?'connecting':'disconnected')"></span>
-        <input v-if="t.renaming" v-focus v-model="t.name" :size="Math.max((t.name||'').length, 4)" class="tb-rename-input" @click.stop @keydown.enter.prevent="t.renaming=false" @keydown.esc.prevent="t.renaming=false" @blur="t.renaming=false" />
-        <span v-else class="tb-name" @dblclick="startRename(i)">{{ t.name }}</span>
-        <span class="tb-close" @click.stop="closeTab(i)">✕</span>
+        <input v-if="t.renaming" v-focus v-model="t.name" :size="Math.max((t.name||'').length, 4)" class="tb-rename-input" @click.stop @dragstart.stop @keydown.enter.prevent="t.renaming=false" @keydown.esc.prevent="t.renaming=false" @blur="t.renaming=false" />
+        <span v-else class="tb-name" @dblclick="startRename(tabIndex(t))">{{ t.name }}</span>
+        <span class="tb-close" @click.stop="closeTab(tabIndex(t))">✕</span>
       </div>
     </div>
     <div v-if="tabMenu.open" class="tab-menu" :style="{ left: tabMenu.x + 'px', top: tabMenu.y + 'px' }" @click.stop>
@@ -332,7 +341,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;o
     </div>
     <div class="tb">
       <div class="tty-area">
-        <div v-for="(t, i) in tabs" :key="t.id" :id="'tty-'+t.id" class="tty" :class="{ active: i === activeTab }"></div>
+        <!-- 用 tabs 物理顺序而非 orderedTabs：拖拽只重排标签栏，避免移动 xterm 挂载的 DOM 触发 ResizeObserver→fit→resize 风暴 -->
+        <div v-for="t in tabs" :key="t.id" :id="'tty-'+t.id" class="tty" :class="{ active: tabIndex(t) === activeTab }"></div>
         <div v-if="!tabs.length" style="flex:1;display:flex;align-items:center;justify-content:center;color:#888;font-size:14px">点击左侧主机开始连接</div>
       </div>
       <div v-if="fileOpen" class="fh" @mousedown="fileResizeStart"></div>
@@ -461,6 +471,48 @@ var tabUid = 0;
 var app = createApp({
   setup: function() {
     var tabs = ref([]), activeTab = ref(0), hostList = ref([]), hostLoading = ref(false), hostKeyword = ref('');
+    // 标签显示顺序：存 tab.id，与 tabs 物理顺序解耦。
+    // 原因：startTerminal 里的 WebSocket/心跳/文件回调都用闭包捕获的物理索引 getRT(idx) 定位 tab，
+    // 直接 splice 重排 tabs 会让这些回调指向别的终端（串台）。拖拽只改 tabOrder，tabs 物理位置不动。
+    var tabOrder = ref([]);
+    var dragTabId = ref(0), dragOverId = ref(0), dropBefore = ref(true);
+    function tabIndex(t) { return tabs.value.indexOf(t); }
+    var orderedTabs = computed(function() {
+      var byId = {}; tabs.value.forEach(function(t) { byId[t.id] = t; });
+      var out = [], used = {};
+      tabOrder.value.forEach(function(id) { if (byId[id] && !used[id]) { out.push(byId[id]); used[id] = true; } });
+      tabs.value.forEach(function(t) { if (!used[t.id]) out.push(t); });
+      return out;
+    });
+    function syncTabOrder() {
+      var ids = tabOrder.value.filter(function(id) { return tabs.value.some(function(t) { return t.id === id; }); });
+      tabs.value.forEach(function(t) { if (ids.indexOf(t.id) < 0) ids.push(t.id); });
+      tabOrder.value = ids;
+    }
+    function onTabDragStart(e, t) {
+      dragTabId.value = t.id;
+      if (e && e.dataTransfer) { e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(t.id)); } catch (err) {} }
+    }
+    function onTabDragOver(e, t) {
+      if (!dragTabId.value || dragTabId.value === t.id) return;
+      if (e && e.preventDefault) e.preventDefault();
+      var rect = e.currentTarget.getBoundingClientRect();
+      dropBefore.value = (e.clientX - rect.left) < rect.width / 2;
+      dragOverId.value = t.id;
+    }
+    function onTabDrop(e, t) {
+      if (e && e.preventDefault) e.preventDefault();
+      var from = dragTabId.value;
+      dragTabId.value = 0; dragOverId.value = 0;
+      if (!from || from === t.id) return;
+      syncTabOrder();
+      var ids = tabOrder.value.slice();
+      ids.splice(ids.indexOf(from), 1);
+      ids.splice(ids.indexOf(t.id) + (dropBefore.value ? 0 : 1), 0, from);
+      tabOrder.value = ids;
+      saveTabs();
+    }
+    function onTabDragEnd() { dragTabId.value = 0; dragOverId.value = 0; }
     // 资产可能只有弹性 IP（eip_address），也可能公网 IP 与弹性 IP 并存；
     // refreshHosts 会把所有 IP 汇总到 _allIps，这里按汇总值匹配，避免弹性 IP 搜不到。
     var filteredHosts = computed(function() { if (!hostKeyword.value) return hostList.value; var k = hostKeyword.value.trim().toLowerCase(); return hostList.value.filter(function(h) { return (h.instance_name && h.instance_name.toLowerCase().includes(k)) || (h.instance_id && h.instance_id.toLowerCase().includes(k)) || (h.account_name && h.account_name.toLowerCase().includes(k)) || (h._allIps && h._allIps.toLowerCase().includes(k)); }); });
@@ -585,7 +637,8 @@ var app = createApp({
     // ===== 标签持久化：仅保存连接元数据，不保存 session_id（对标 JumpServer：刷新/复制窗口各自独立） =====
     function saveTabs() {
       try {
-        var data = tabs.value.map(function(t) {
+        syncTabOrder();
+        var data = orderedTabs.value.map(function(t) {
           return { hostId: t.hostId, name: t.name, publicIp: t.publicIp, privateIp: t.privateIp, sshPort: t.sshPort, network: t.network, publicIsEip: !!t.publicIsEip, credentialId: t.credentialId };
         });
         sessionStorage.setItem('bastion_tabs', JSON.stringify(data));
@@ -1252,7 +1305,7 @@ var app = createApp({
 
     onMounted(async function() { await refreshHosts(); restoreSession(); focusActiveTerm(); });
 
-    return { tabs: tabs, activeTab: activeTab, tab: tab, hostList: hostList, hostLoading: hostLoading, hostKeyword: hostKeyword, filteredHosts: filteredHosts, groupedHosts: groupedHosts, hostVisible: hostVisible, collapsedGroups: collapsedGroups, toggleGroup: toggleGroup, refreshHosts: refreshHosts, onHostClick: onHostClick, connVisible: connVisible, connName: connName, connNetwork: connNetwork, connPublicIp: connPublicIp, connPrivateIp: connPrivateIp, connSshPort: connSshPort, connCredId: connCredId, connCreds: connCreds, connLoading: connLoading, doConnect: doConnect, switchTab: switchTab, closeTab: closeTab, reconnectTab: reconnectTab, hasActiveTab: hasActiveTab, fileOpen: fileOpen, filePath: filePath, filePathIn: filePathIn, fileList: fileList, fileLoading: fileLoading, fileSel: fileSel, fileSelIsFile: fileSelIsFile, fileWidth: fileWidth, toggleFiles: toggleFiles, fileGo: fileGo, fileUp: fileUp, fileRefresh: fileRefresh, selectFile: selectFile, fileUpload: fileUpload, onFileDrop: onFileDrop, fileDelete: fileDelete, openFile: openFile, uploadTasks: uploadTasks, uploadDoneCount: uploadDoneCount, uploadHasFinished: uploadHasFinished, cancelUploadTask: cancelUploadTask, removeUploadTask: removeUploadTask, clearFinishedUploads: clearFinishedUploads, formatSize: formatSize, fileResizeStart: fileResizeStart, netDrpOpen: netDrpOpen, credDrpOpen: credDrpOpen, connCredDrpOpen: connCredDrpOpen, selCredLabel: selCredLabel, zoomFont: zoomFont, clearTerm: clearTerm, termToolsOpen: termToolsOpen, tabMenu: tabMenu, openTabMenu: openTabMenu, closeTabMenu: closeTabMenu, startRename: startRename, reconnectTabAt: reconnectTabAt, duplicateTab: duplicateTab, openDownloadModal: openDownloadModal, confirmDownload: confirmDownload, downloadTasks: downloadTasks, downloadDoneCount: downloadDoneCount, downloadHasFinished: downloadHasFinished, cancelDownloadTask: cancelDownloadTask, removeDownloadTask: removeDownloadTask, clearFinishedDownloads: clearFinishedDownloads, pauseUploadTask: pauseUploadTask, resumeUploadTask: resumeUploadTask, dlVisible: dlVisible, dlName: dlName, uploadConcurrency: uploadConcurrency, setUploadConcurrency: setUploadConcurrency, loginExpired: loginExpired };
+    return { tabs: tabs, activeTab: activeTab, tab: tab, orderedTabs: orderedTabs, tabIndex: tabIndex, dragTabId: dragTabId, dragOverId: dragOverId, dropBefore: dropBefore, onTabDragStart: onTabDragStart, onTabDragOver: onTabDragOver, onTabDrop: onTabDrop, onTabDragEnd: onTabDragEnd, hostList: hostList, hostLoading: hostLoading, hostKeyword: hostKeyword, filteredHosts: filteredHosts, groupedHosts: groupedHosts, hostVisible: hostVisible, collapsedGroups: collapsedGroups, toggleGroup: toggleGroup, refreshHosts: refreshHosts, onHostClick: onHostClick, connVisible: connVisible, connName: connName, connNetwork: connNetwork, connPublicIp: connPublicIp, connPrivateIp: connPrivateIp, connSshPort: connSshPort, connCredId: connCredId, connCreds: connCreds, connLoading: connLoading, doConnect: doConnect, switchTab: switchTab, closeTab: closeTab, reconnectTab: reconnectTab, hasActiveTab: hasActiveTab, fileOpen: fileOpen, filePath: filePath, filePathIn: filePathIn, fileList: fileList, fileLoading: fileLoading, fileSel: fileSel, fileSelIsFile: fileSelIsFile, fileWidth: fileWidth, toggleFiles: toggleFiles, fileGo: fileGo, fileUp: fileUp, fileRefresh: fileRefresh, selectFile: selectFile, fileUpload: fileUpload, onFileDrop: onFileDrop, fileDelete: fileDelete, openFile: openFile, uploadTasks: uploadTasks, uploadDoneCount: uploadDoneCount, uploadHasFinished: uploadHasFinished, cancelUploadTask: cancelUploadTask, removeUploadTask: removeUploadTask, clearFinishedUploads: clearFinishedUploads, formatSize: formatSize, fileResizeStart: fileResizeStart, netDrpOpen: netDrpOpen, credDrpOpen: credDrpOpen, connCredDrpOpen: connCredDrpOpen, selCredLabel: selCredLabel, zoomFont: zoomFont, clearTerm: clearTerm, termToolsOpen: termToolsOpen, tabMenu: tabMenu, openTabMenu: openTabMenu, closeTabMenu: closeTabMenu, startRename: startRename, reconnectTabAt: reconnectTabAt, duplicateTab: duplicateTab, openDownloadModal: openDownloadModal, confirmDownload: confirmDownload, downloadTasks: downloadTasks, downloadDoneCount: downloadDoneCount, downloadHasFinished: downloadHasFinished, cancelDownloadTask: cancelDownloadTask, removeDownloadTask: removeDownloadTask, clearFinishedDownloads: clearFinishedDownloads, pauseUploadTask: pauseUploadTask, resumeUploadTask: resumeUploadTask, dlVisible: dlVisible, dlName: dlName, uploadConcurrency: uploadConcurrency, setUploadConcurrency: setUploadConcurrency, loginExpired: loginExpired };
   }
 });
     app.directive('focus', { mounted: function(el) { el.focus(); el.select(); } });

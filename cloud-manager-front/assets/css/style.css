@@ -546,14 +546,17 @@ a { cursor: pointer; text-decoration: none; }
 
 /* 云平台账号表（9列） */
 .account-table th:nth-child(1), .account-table td:nth-child(1) { width: 70px; }    /* ID */
-.account-table th:nth-child(2), .account-table td:nth-child(2) { width: 190px; }   /* 账号ID */
+.account-table th:nth-child(2), .account-table td:nth-child(2) { width: 160px; }   /* 账号ID */
 .account-table th:nth-child(3), .account-table td:nth-child(3) { width: 90px; }    /* 平台 */
 .account-table th:nth-child(4), .account-table td:nth-child(4) { width: 70px; }    /* 站点 */
-.account-table th:nth-child(5), .account-table td:nth-child(5) { width: 150px; }   /* 账号名称 */
-.account-table th:nth-child(6), .account-table td:nth-child(6) { width: 200px; }   /* AccessKey */
+.account-table th:nth-child(5), .account-table td:nth-child(5) { width: 120px; }   /* 账号名称 */
+.account-table th:nth-child(6), .account-table td:nth-child(6) { width: 165px; }   /* AccessKey */
 .account-table th:nth-child(7), .account-table td:nth-child(7) { width: 90px; }    /* 状态 */
-.account-table th:nth-child(8), .account-table td:nth-child(8) { width: 160px; }   /* 更新时间 */
-.account-table th:nth-child(9), .account-table td:nth-child(9) { width: 90px; }    /* 操作 */
+.account-table th:nth-child(8), .account-table td:nth-child(8) { width: 135px; }   /* 更新时间 */
+.account-table th:nth-child(9), .account-table td:nth-child(9) { width: 200px; }   /* 操作（显示Secret/编辑/删除） */
+/* 操作列三个按钮：收紧按钮和单元格内边距，避免超出表格右边界 */
+.table.account-table td:last-child { padding-left: 8px !important; padding-right: 8px !important; }
+.table.account-table .btn-text { padding: 2px 5px !important; font-size: 12px !important; }
 
 /* 用户管理表（7列） */
 .user-table th:nth-child(1), .user-table td:nth-child(1) { width: 150px; }  /* 用户名 */
@@ -938,6 +941,56 @@ html { overflow-y: scroll; }
 .modal .cust-sel-drop::-webkit-scrollbar-thumb { background: #d0d0d0; }
 .modal .cust-sel-item.sel { background: var(--color-primary-bg); color: var(--color-primary); }
 
+/* ============ 按账号同步弹窗（index.html 内联 + shared-sync.js 共用） ============ */
+.sync-all {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid var(--color-border); border-radius: 8px;
+  cursor: pointer; font-weight: 600; color: var(--color-text);
+  user-select: none; transition: border-color .15s ease;
+}
+.sync-all:hover { border-color: var(--color-primary); }
+.sync-all input, .sync-item input[type="checkbox"] {
+  width: 16px; height: 16px; flex: 0 0 auto; margin: 0; cursor: pointer;
+}
+.sync-list {
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: 320px; overflow-y: auto; padding-right: 2px;
+}
+.sync-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border: 1px solid var(--color-border-secondary);
+  border-radius: 8px; cursor: pointer; color: var(--color-text);
+  user-select: none; transition: border-color .15s ease, background-color .15s ease;
+}
+.sync-item:hover { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.sync-item .sync-name { font-weight: 500; word-break: break-all; }
+.sync-item .tag { flex-shrink: 0; }
+.sync-item .tag-push { margin-left: auto; }
+.sync-skeleton { display: flex; flex-direction: column; gap: 8px; }
+.sync-skeleton .sk {
+  height: 40px; border-radius: 8px;
+  background: var(--color-bg-layout);
+  position: relative; overflow: hidden;
+}
+.sync-skeleton .sk::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .4), transparent);
+  transform: translateX(-100%);
+  animation: sync-sk 1.2s ease infinite;
+}
+@keyframes sync-sk { to { transform: translateX(100%); } }
+.sync-empty { text-align: center; padding: 24px 0; }
+
+/* 弹窗底部操作区：CSS 里原来没有 .modal-footer 规则，按钮会贴着弹窗边框 */
+.modal-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--color-border-secondary);
+}
+
 /* ============ 右侧抽屉 ============ */
 .drawer-overlay {
   position: fixed;
@@ -1266,6 +1319,22 @@ html { overflow-y: scroll; }
 
 .modal-body {
   padding: 24px;
+}
+
+/* 资源包用量图：悬停提示（图表左上角，跟随鼠标命中柱子即显示） */
+.rp-chart-tip {
+  position: absolute;
+  top: 0;
+  left: 48px;
+  z-index: 2;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, .88);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .detail-grid {

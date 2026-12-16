@@ -8,7 +8,8 @@ const ROLE_KEY = 'cloud_role';
 
 // ============ 会话守卫（空闲超时 + token 过期自动退出）============
 const TOKEN_EXP_KEY = 'cloud_token_exp';
-const IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12 小时无操作自动退出
+const IDLE_TIMEOUT_KEY = 'cloud_idle_timeout_ms';
+let IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 默认 24h，登录后由服务端下发覆盖
 let _lastActivity = Date.now();
 let _tokenCheckTimer = null;
 
@@ -20,6 +21,7 @@ function clearAuthStorage() {
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(ROLE_KEY);
   localStorage.removeItem(TOKEN_EXP_KEY);
+  localStorage.removeItem(IDLE_TIMEOUT_KEY);
 }
 
 // 判断当前会话是否有效（token 存在 + 未过期 + 未空闲超时）
@@ -106,6 +108,8 @@ const app = createApp({
       const savedUser = localStorage.getItem(USER_KEY);
       const savedRole = localStorage.getItem(ROLE_KEY);
       if (token && savedUser) {
+        const savedIdle = parseInt(localStorage.getItem(IDLE_TIMEOUT_KEY) || '', 10);
+        if (Number.isFinite(savedIdle) && savedIdle > 0) IDLE_TIMEOUT_MS = savedIdle;
         if (checkSessionValid()) {
           isLoggedIn.value = true;
           username.value = savedUser;
@@ -155,8 +159,11 @@ const app = createApp({
           localStorage.setItem(TOKEN_KEY, json.data.token);
           localStorage.setItem(USER_KEY, json.data.email || loginForm.username);
           localStorage.setItem(ROLE_KEY, json.data.role || '');
-          const expSec = (json.data && json.data.expires_at) ? json.data.expires_at : Math.floor(Date.now() / 1000) + 24 * 3600;
+          const expSec = (json.data && json.data.expires_at) ? json.data.expires_at : Math.floor(Date.now() / 1000) + 168 * 3600;
           localStorage.setItem(TOKEN_EXP_KEY, String(expSec * 1000));
+          const idleMs = (json.data && json.data.idle_timeout_ms) ? json.data.idle_timeout_ms : 24 * 60 * 60 * 1000;
+          IDLE_TIMEOUT_MS = idleMs;
+          localStorage.setItem(IDLE_TIMEOUT_KEY, String(idleMs));
           isLoggedIn.value = true;
           username.value = json.data.email || loginForm.username;
           userRole.value = json.data.role || '';
@@ -2030,11 +2037,22 @@ const app = createApp({
     }
 
     async function saveDnsRecord() {
+      const platform = dnsCurrentPlatform.value;
       if (!dnsForm.rr) { showToast('请输入主机记录', 'error'); return; }
       if (!dnsForm.type) { showToast('请选择记录类型', 'error'); return; }
+      if (dnsForm.type === 'MX') {
+        // 阿里云/腾讯云/AWS 的 MX 优先级不能为 0；Cloudflare 允许 0
+        const minPriority = platform === 'cloudflare' ? 0 : 1;
+        if (platform !== 'cloudflare' && (!Number.isInteger(dnsForm.priority) || dnsForm.priority < minPriority)) {
+          dnsForm.priority = 10;
+        }
+        if (!Number.isInteger(dnsForm.priority) || dnsForm.priority < minPriority || dnsForm.priority > 65535) {
+          showToast(`MX 优先级必须是 ${minPriority}~65535 的整数`, 'error'); return;
+        }
+      }
 
       // 负载策略仅阿里云/腾讯云有效；其余平台一律用单值 dnsForm.value
-      const isCnDns = dnsCurrentPlatform.value === 'aliyun' || dnsCurrentPlatform.value === 'tencent';
+      const isCnDns = platform === 'aliyun' || platform === 'tencent';
       let recordValue = dnsForm.value;
       if (isCnDns && dnsForm.load_balance === 'round_robin') {
         recordValue = roundRobinValues.value[0].value;
@@ -2064,7 +2082,6 @@ const app = createApp({
       dnsFormSaving.value = true;
       try {
         // 按平台组装请求体：阿里云/腾讯云带线路+权重+优先级；Cloudflare 带代理状态；AWS 仅基础字段
-        const platform = dnsCurrentPlatform.value;
         const body = {
           domain_name: dnsForm.domain_name,
           rr: dnsForm.rr,
@@ -2079,6 +2096,8 @@ const app = createApp({
           body.weight = dnsForm.load_balance === 'round_robin' ? 0 : (dnsForm.weight || 1);
         } else if (platform === 'cloudflare') {
           body.proxied = dnsForm.proxied;
+          // Cloudflare 的 MX 记录同样必须提交 priority（0 合法）
+          if (dnsForm.type === 'MX') body.priority = dnsForm.priority;
         }
 
         let res;
@@ -2735,7 +2754,12 @@ const app = createApp({
       bastionAssets: '堡垒机资产', bastionGroups: '用户组管理', bastionCredentials: '凭证管理', bastionTerminal: '堡垒机终端',
       users: '用户管理', accounts: '云平台账号管理',
     };
-    const currentPageTitle = computed(() => PAGE_TITLES[currentTab.value] || '控制台');
+    const currentPageTitle = computed(() => {
+      if (currentTab.value === 'dns' && dnsCurrentDomain.value) {
+        return 'DNS 解析记录 - ' + dnsCurrentDomain.value;
+      }
+      return PAGE_TITLES[currentTab.value] || '控制台';
+    });
 
     // 浏览器标签页标题跟随当前页面（便于多标签区分，风格同独立页「日志排查 - 云管平台」）
     watch(currentPageTitle, (t) => {
@@ -3198,29 +3222,62 @@ const app = createApp({
     const resourceSyncVisible = ref(false);
     const resourceSyncType = ref('');        // cdn / dns / ecs / domains
     const resourceSyncTypeName = ref('');
-    const resourceSyncList = ref([]);        // 候选账号 [{id, name, platform, account_id, enabled}]
+    const resourceSyncList = ref([]);        // 候选账号 [{id, name, platform, site, account_id, enabled}]
     const resourceSyncSelected = ref([]);    // 选中的 account_id 列表
+    const resourceSyncLoading = ref(false);  // 账号列表加载中（骨架屏）
 
     const resourceSyncAll = computed({
       get: () => resourceSyncList.value.length > 0 && resourceSyncList.value.every(a => resourceSyncSelected.value.includes(a.account_id)),
       set: (v) => { resourceSyncSelected.value = v ? resourceSyncList.value.map(a => a.account_id) : []; },
     });
 
-    async function openResourceSync(type, typeName) {
+    // 账号列表模块级缓存 + 后台静默刷新：打开弹窗秒出，不再等网络往返
+    const SYNC_ACCOUNT_TTL = 60 * 1000;
+    const syncAccountCache = { ts: 0, list: null };
+    let syncAccountLastIds = '';
+
+    function fetchSyncAccounts(silent) {
+      if (!silent) resourceSyncLoading.value = true;
+      // 后端 GetAccountList 的 size 上限为 100，超过会被重置成 10
+      return authFetch('/api/account/?size=100')
+        .then(r => r.json())
+        .then(json => {
+          if (json.code === 0) {
+            syncAccountCache.ts = Date.now();
+            syncAccountCache.list = (json.data.list || []).filter(a => a.enabled === 1 || a.enabled === true);
+            const ids = syncAccountCache.list.map(a => a.account_id).join(',');
+            resourceSyncList.value = syncAccountCache.list;
+            // 列表有变化才重置勾选，避免后台刷新把用户手动取消的勾选又选回去
+            if (ids !== syncAccountLastIds) {
+              syncAccountLastIds = ids;
+              resourceSyncSelected.value = syncAccountCache.list.map(a => a.account_id);
+            }
+          } else if (!silent) {
+            showToast(json.msg || '账号列表加载失败，请重新登录后再试', 'error');
+          }
+        })
+        .catch(() => { if (!silent) showToast('账号列表加载失败，请检查网络或登录态', 'error'); })
+        .then(() => { resourceSyncLoading.value = false; });
+    }
+
+    function openResourceSync(type, typeName) {
       resourceSyncType.value = type;
       resourceSyncTypeName.value = typeName;
-      // 拉取所有启用账号用于勾选
-      try {
-        const res = await authFetch('/api/account/?size=1000');
-        const json = await res.json();
-        if (json.code === 0) {
-          resourceSyncList.value = (json.data.list || []).filter(a => a.enabled === 1 || a.enabled === true);
-        }
-      } catch (e) { /* 忽略，列表为空时弹窗会提示无可用账号 */ }
-      // 默认全选
-      resourceSyncSelected.value = resourceSyncList.value.map(a => a.account_id);
       resourceSyncVisible.value = true;
+      // 缓存有效先秒开，再后台静默刷新；无缓存则显示骨架等待加载
+      const fresh = !!syncAccountCache.list && (Date.now() - syncAccountCache.ts < SYNC_ACCOUNT_TTL);
+      if (fresh) {
+        resourceSyncList.value = syncAccountCache.list;
+      } else {
+        resourceSyncList.value = [];
+        resourceSyncSelected.value = [];
+        syncAccountLastIds = '';
+      }
+      fetchSyncAccounts(fresh);
     }
+
+    // 已登录时提前预热账号列表，首次打开弹窗也能秒出
+    setTimeout(() => { if (localStorage.getItem(TOKEN_KEY)) fetchSyncAccounts(true); }, 2500);
 
     async function submitResourceSync() {
       if (resourceSyncSelected.value.length === 0) { showToast('请至少选择一个账号', 'error'); return; }
@@ -4139,7 +4196,7 @@ const app = createApp({
       cdnDomainSearch, cdnDomainResetFilters,
       cdnDomainGoPage, cdnDomainJumpPage, cdnDomainOnSizeChange, syncCdnDomains,
       // 资源页按账号同步
-      resourceSyncVisible, resourceSyncType, resourceSyncTypeName, resourceSyncList, resourceSyncSelected, resourceSyncAll,
+      resourceSyncVisible, resourceSyncType, resourceSyncTypeName, resourceSyncList, resourceSyncSelected, resourceSyncAll, resourceSyncLoading,
       openResourceSync, submitResourceSync,
       // DNS解析记录（全屏页面）
       dnsModalLoading, dnsModalError, dnsModalList, dnsCurrentDomain, dnsCurrentPlatform, dnsCurrentAccount, dnsCurrentAccountId,

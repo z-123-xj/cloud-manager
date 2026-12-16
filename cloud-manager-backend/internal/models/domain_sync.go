@@ -271,6 +271,17 @@ func domainTimePtrEqual(a, b *time.Time) bool {
 
 // SyncDnsDomainsToDB 将DNS可管理域名同步到 dns_domains 表（全量替换策略）
 func SyncDnsDomainsToDB(domainList []UnifiedDnsDomainItem, accountID, accountName, platform string) {
+	// 清理 account_id 已不在 cloud_accounts 的孤儿记录：
+	// 账号 ID 变更（如早期误把邮箱填成 Account ID）后，旧 ID 同步的数据不会被
+	// 下面「按当前 account_id 删除」命中，残留成幽灵记录，导致前端同域名显示多条、
+	// 点解析时按旧 account_id 找不到凭证。每次同步顺带清理，避免历史垃圾累积。
+	if res := DB.Exec(`DELETE FROM dns_domains WHERE NOT EXISTS
+		(SELECT 1 FROM cloud_accounts c WHERE c.account_id = dns_domains.account_id)`); res.Error != nil {
+		fmt.Printf("  [警告] 清理失效账号的DNS域名记录失败: %v\n", res.Error)
+	} else if res.RowsAffected > 0 {
+		fmt.Printf("  清理失效账号的DNS域名记录 %d 条\n", res.RowsAffected)
+	}
+
 	// 先删除该账号下的所有旧记录
 	DB.Where("account_id = ? AND platform = ?", accountID, platform).Delete(&DnsDomain{})
 

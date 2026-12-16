@@ -19,6 +19,7 @@ import (
 
 	"cloud-manager-backend/internal/config"
 	"cloud-manager-backend/internal/models"
+	"cloud-manager-backend/pkg/logger"
 	"cloud-manager-backend/pkg/utils"
 
 	bssh "golang.org/x/crypto/ssh"
@@ -32,6 +33,24 @@ type logSSHSpec struct {
 	Port        int
 	User        string
 	AuthMethods []bssh.AuthMethod
+}
+
+// rememberEcsCredential 把本次连接实际使用的凭证写回资产行，作为该资产“上次使用凭证”的服务端记忆。
+// 旧实现只在浏览器 localStorage 里记，导致后台自动连接（如 Prometheus targets 回调）拿不到；
+// 收敛到 ecs_instances 后，多使用者用 user_id 区分，避免互相覆盖。
+func rememberEcsCredential(ecsID uint64, credID int, uid int) {
+	if ecsID == 0 || credID == 0 {
+		return
+	}
+	now := time.Now()
+	if err := models.DB.Model(&models.EcsInstance{}).Where("id = ?", ecsID).
+		Updates(map[string]interface{}{
+			"last_credential_id":      credID,
+			"last_credential_user_id": uid,
+			"last_credential_used_at": now,
+		}).Error; err != nil {
+		logger.Warn("bastion", "记录资产凭证记忆失败", "ecs_id", ecsID, "cred_id", credID, "error", err.Error())
+	}
 }
 
 // sshSpecError 携带 HTTP 状态码，使日志排查接口保持原有的 403/404 行为

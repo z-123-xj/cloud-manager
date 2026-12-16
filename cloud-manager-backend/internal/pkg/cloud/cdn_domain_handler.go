@@ -5,6 +5,7 @@ package cloud
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 
 	"cloud-manager-backend/internal/models"
@@ -21,11 +22,19 @@ type cdnAccountOption struct {
 // GetCdnDomainFilterOptions 获取CDN域名筛选选项 GET /api/cdn-domains/filter-options
 func GetCdnDomainFilterOptions(c *gin.Context) {
 	// 只返回 cdn_domains 表中实际存在数据的平台与账号（无资源的平台不展示），
-	// 避免 cloudflare 等没有 CDN 产品的平台出现在筛选器里。
-	var accounts []cdnAccountOption
-	models.DB.Raw("SELECT DISTINCT account_name AS name, platform FROM cdn_domains ORDER BY platform, account_name").Scan(&accounts)
-	var platforms []string
-	models.DB.Model(&models.CdnDomain{}).Distinct("platform").Pluck("platform", &platforms)
+	// 账号名实时取 cloud_accounts，跟随账号管理改名。
+	opts := accountOptionsFromTable("cdn_domains")
+	accounts := make([]cdnAccountOption, 0, len(opts))
+	platformSet := make(map[string]bool, len(opts))
+	for _, o := range opts {
+		accounts = append(accounts, cdnAccountOption{Name: o.Name, Platform: o.Platform})
+		platformSet[o.Platform] = true
+	}
+	platforms := make([]string, 0, len(platformSet))
+	for p := range platformSet {
+		platforms = append(platforms, p)
+	}
+	sort.Strings(platforms)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,

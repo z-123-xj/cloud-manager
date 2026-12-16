@@ -84,7 +84,19 @@ func UpdateRecordHandler(c *gin.Context) {
 		req.Line = current.Line
 	}
 	// Weight 不设默认值回填：0 是合法的轮询模式，前端总是会传
-	if req.Priority == 0 {
+	if req.Type == "MX" {
+		if req.Priority <= 0 {
+			if current.Priority > 0 {
+				req.Priority = current.Priority
+			} else {
+				req.Priority = 10
+			}
+		}
+		if req.Priority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	} else if req.Priority == 0 {
 		req.Priority = current.Priority
 	}
 
@@ -120,7 +132,7 @@ func UpdateRecordHandler(c *gin.Context) {
 				"Line":     tea.String(req.Line),
 				"Weight":   tea.Int(req.Weight),
 			}
-			if req.Priority > 0 {
+			if req.Type == "MX" {
 				recordQueries["Priority"] = tea.Int64(req.Priority)
 			}
 
@@ -259,7 +271,10 @@ func addSingleRecord(accessKeyID, accessKeySecret, domainName, rr, recordType, v
 		"Line":       tea.String(line),
 		"Weight":     tea.Int(weight),
 	}
-	if priority > 0 {
+	if recordType == "MX" {
+		if priority <= 0 {
+			priority = 10
+		}
 		queries["Priority"] = tea.Int64(priority)
 	}
 	request := &openapi.OpenApiRequest{

@@ -28,12 +28,12 @@ import (
 var batchCancelStore sync.Map
 
 type batchRunReq struct {
-	Title        string `json:"title"`
-	EcsIDs       []int  `json:"ecs_ids"`
-	CredentialID int    `json:"credential_id"`
-	Network      string `json:"network"`
-	Script       string `json:"script"`
-	Shell        string `json:"shell"`
+	Title        string            `json:"title"`
+	EcsIDs       []int             `json:"ecs_ids"`
+	CredentialID int               `json:"credential_id"`
+	Network      string            `json:"network"`
+	Script       string            `json:"script"`
+	Shell        string            `json:"shell"`
 	Concurrency  int               `json:"concurrency"`
 	TimeoutSec   int               `json:"timeout_sec"`
 	ScriptID     string            `json:"script_id"` // 脚本库模式：服务端按 ID 读文件并渲染
@@ -43,6 +43,17 @@ type batchRunReq struct {
 type batchTarget struct {
 	resultID uint64
 	spec     *logSSHSpec
+}
+
+// batchTargetsPromHook 批量完成后自动写 Prometheus targets 所需上下文
+type batchTargetsPromHook struct {
+	PromNode string
+	ScriptID string // 脚本 ID，用于精确决定写哪个 targets 文件（互不干扰）
+	EcsIDs   []int
+	Network  string
+	UID      int
+	Role     string
+	Params   map[string]string
 }
 
 func batchOK(c *gin.Context, data interface{}) {
@@ -73,6 +84,41 @@ func GetBatchOptions(c *gin.Context) {
 		"max_output_bytes": cfg.MaxOutputBytes,
 		"max_assets":       cfg.MaxAssets,
 	})
+}
+
+// buildBatchNodeIPInject 查询本次选中资产的公网/内网 IP，生成前置 shell 变量赋值。
+// 仅当脚本声明需要时（含 CM_BATCH_NODE_IPS 标记）才注入，避免污染普通批量命令。
+// 用 shellQuote 单引号包裹并对内部单引号做转义，IP 来自资产库，杜绝注入风险。
+func buildBatchNodeIPInject(ids []int) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	var assets []models.EcsInstance
+	if err := models.DB.Select("id", "public_ip_address", "eip_address", "private_ip_address").
+		Where("id IN ?", ids).Find(&assets).Error; err != nil {
+		logger.Warn("batch", "查询资产IP用于脚本注入失败", "error", err.Error())
+		return ""
+	}
+	publicIPs := make([]string, 0, len(assets))
+	privateIPs := make([]string, 0, len(assets))
+	seenPub, seenPriv := map[string]bool{}, map[string]bool{}
+	for _, a := range assets {
+		ip := strings.TrimSpace(a.PublicIpAddress)
+		if ip == "" {
+			ip = strings.TrimSpace(a.EipAddress)
+		}
+		if ip != "" && !seenPub[ip] {
+			seenPub[ip] = true
+			publicIPs = append(publicIPs, ip)
+		}
+		pip := strings.TrimSpace(a.PrivateIpAddress)
+		if pip != "" && !seenPriv[pip] {
+			seenPriv[pip] = true
+			privateIPs = append(privateIPs, pip)
+		}
+	}
+	return fmt.Sprintf("export CM_BATCH_NODE_IPS_PUB=%s\nexport CM_BATCH_NODE_IPS_PRIV=%s\n",
+		shellQuote(strings.Join(publicIPs, ",")), shellQuote(strings.Join(privateIPs, ",")))
 }
 
 // RunBatchTask POST /api/bastion/batch/tasks —— 校验并创建任务，立即返回 task_id
@@ -131,6 +177,14 @@ func RunBatchTask(c *gin.Context) {
 		batchFail(c, "单次最多执行 %d 台，当前选择 %d 台", cfg.MaxAssets, len(ids))
 		return
 	}
+	// 把本次选中资产的公网/内网 IP 清单注入为环境变量，供脚本判断"本机是否为 Prometheus 节点"
+	// 以及在该节点上批量写入 node_exporter targets。所有目标执行同一份脚本，各自读取同一清单。
+	if strings.Contains(req.Script, "CM_BATCH_NODE_IPS") {
+		if inject := buildBatchNodeIPInject(ids); inject != "" {
+			req.Script = inject + req.Script
+		}
+	}
+
 	if strings.TrimSpace(req.Script) == "" {
 		batchFail(c, "命令或脚本内容不能为空")
 		return
@@ -221,7 +275,6 @@ func RunBatchTask(c *gin.Context) {
 		})
 		targets = append(targets, batchTarget{spec: spec})
 	}
-
 	task := models.BatchTask{
 		Title:          req.Title,
 		Script:         req.Script,
@@ -256,20 +309,41 @@ func RunBatchTask(c *gin.Context) {
 		targets[i].resultID = results[i].ID
 	}
 
+	// 显式选了凭证且任务已成功落库：把该凭证记为每台选中资产的“上次使用凭证”
+	// （服务端记忆，落 ecs_instances；后台自动连接 Prometheus 节点时复用）
+	if req.CredentialID > 0 {
+		for _, id := range ids {
+			rememberEcsCredential(uint64(id), req.CredentialID, uid)
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	batchCancelStore.Store(task.ID, cancel)
 	logger.Info("batch", "任务已提交", "task_id", task.ID, "user", createdName,
 		"assets", len(targets), "shell", req.Shell, "concurrency", concurrency, "timeout_sec", timeoutSec)
 
+	var hook *batchTargetsPromHook
+	if prom := strings.TrimSpace(req.Params["PROM_NODE"]); prom != "" {
+		hook = &batchTargetsPromHook{
+			PromNode: prom,
+			ScriptID: req.ScriptID,
+			EcsIDs:   append([]int(nil), ids...),
+			Network:  req.Network,
+			UID:      uid,
+			Role:     role,
+			Params:   req.Params,
+		}
+	}
 	go runBatchTask(ctx, cancel, task.ID, targets, req.Script, command, concurrency,
-		time.Duration(timeoutSec)*time.Second, cfg)
+		time.Duration(timeoutSec)*time.Second, cfg, hook)
 
 	batchOK(c, gin.H{"task_id": task.ID})
 }
 
 // runBatchTask 后台并发执行，结束后汇总状态
 func runBatchTask(ctx context.Context, cancel context.CancelFunc, taskID uint64,
-	targets []batchTarget, script, command string, concurrency int, timeout time.Duration, cfg config.BatchConfig) {
+	targets []batchTarget, script, command string, concurrency int, timeout time.Duration,
+	cfg config.BatchConfig, hook *batchTargetsPromHook) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error("batch", "任务执行异常", "task_id", taskID, "panic", fmt.Sprint(r))
@@ -295,6 +369,16 @@ func runBatchTask(ctx context.Context, cancel context.CancelFunc, taskID uint64,
 	wg.Wait()
 	// 取消时 executeOne 会保持 pending 直接返回，无论任务是否已全部派发都统一收尾
 	markPendingCanceled(taskID, "任务已取消")
+	if hook != nil && ctx.Err() == nil {
+		if err := writePrometheusTargetsForBatch(hook); err != nil {
+			logger.Error("batch", "批量完成后写 Prometheus targets 失败", "task_id", taskID,
+				"prom_node", hook.PromNode, "error", err)
+			models.DB.Model(&models.BatchTask{}).Where("id = ?", taskID).
+				Update("err_msg", truncateBytes("Prometheus targets 写入失败: "+err.Error(), 900))
+		} else {
+			logger.Info("batch", "批量完成后已写入 Prometheus targets", "task_id", taskID, "prom_node", hook.PromNode)
+		}
+	}
 	finalizeBatchTask(taskID)
 }
 

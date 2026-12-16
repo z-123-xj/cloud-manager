@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 
 	"cloud-manager-backend/internal/models"
@@ -11,12 +12,24 @@ import (
 
 // GetDnsDomainFilterOptions 获取DNS域名漏斗选项 GET /api/dns-domains/filter-options
 func GetDnsDomainFilterOptions(c *gin.Context) {
-	var accounts []string
-	models.DB.Model(&models.DnsDomain{}).Distinct("account_name").Pluck("account_name", &accounts)
-	var platforms []string
-	models.DB.Model(&models.DnsDomain{}).Distinct("platform").Pluck("platform", &platforms)
-	var accountOptions []accountOption
-	models.DB.Raw("SELECT DISTINCT account_name AS name, platform FROM dns_domains ORDER BY platform, account_name").Scan(&accountOptions)
+	// 目录名实时取 cloud_accounts，跟随账号管理改名（业务表仅用于筛出有资源的账号）
+	accountOptions := accountOptionsFromTable("dns_domains")
+	platformSet := make(map[string]bool, len(accountOptions))
+	accountsSet := make(map[string]bool, len(accountOptions))
+	for _, a := range accountOptions {
+		platformSet[a.Platform] = true
+		accountsSet[a.Name] = true
+	}
+	platforms := make([]string, 0, len(platformSet))
+	accounts := make([]string, 0, len(accountsSet))
+	for p := range platformSet {
+		platforms = append(platforms, p)
+	}
+	for n := range accountsSet {
+		accounts = append(accounts, n)
+	}
+	sort.Strings(platforms)
+	sort.Strings(accounts)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,

@@ -72,6 +72,11 @@ func AddRecordHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": req.Type + " 为结构化记录类型，请直接在 Cloudflare 面板配置"})
 		return
 	}
+	// MX 优先级 Cloudflare 合法范围 0~65535，0 表示最高优先级且必须显式提交
+	if req.Type == "MX" && (req.Priority < 0 || req.Priority > 65535) {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 0~65535 的整数"})
+		return
+	}
 	// 备注（comment）Cloudflare 上限 100 字符
 	if len([]rune(req.Remark)) > 100 {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "备注最多 100 个字符"})
@@ -90,8 +95,9 @@ func AddRecordHandler(c *gin.Context) {
 	if cfProxiableType(req.Type) {
 		body["proxied"] = req.Proxied
 	}
-	// Priority 仅 MX 需要（其他类型传了 Cloudflare 会报错）
-	if req.Type == "MX" && req.Priority > 0 {
+	// Priority 仅 MX 需要（其他类型传了 Cloudflare 会报错）。
+	// 0 是合法优先级，必须一起提交，否则 Cloudflare 会拒绝创建 MX 记录。
+	if req.Type == "MX" {
 		body["priority"] = req.Priority
 	}
 	// 备注直接随创建提交（comment）

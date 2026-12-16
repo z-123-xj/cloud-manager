@@ -264,6 +264,22 @@ func (s *SessionInfo) writeWS(data []byte) {
 	_ = ws.WriteMessage(websocket.BinaryMessage, data)
 }
 
+// WriteText 串行发送文本控制消息到当前附着的 WS。
+// 必须与输出泵 writeWS 共用 wsMu：gorilla/websocket 不允许多个 goroutine 同时写同一个连接。
+// handler 层在 Attach 之后发送的 connected 等消息必须走这里，
+// 否则会与 pump 并发写触发 panic: concurrent write to websocket connection。
+func (s *SessionInfo) WriteText(data []byte) {
+	s.attachedMu.Lock()
+	ws := s.attached
+	s.attachedMu.Unlock()
+	if ws == nil {
+		return
+	}
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	_ = ws.WriteMessage(websocket.TextMessage, data)
+}
+
 // notifyError 向已 attach 的 WS 发送错误文本消息
 func (s *SessionInfo) notifyError(msg string) {
 	s.attachedMu.Lock()

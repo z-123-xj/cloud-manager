@@ -7,7 +7,7 @@
   <title>批量执行 - 云管平台</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☁️</text></svg>" />
   <script src="/assets/js/vue.global.prod.js"></script>
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261110b" />
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261116b" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
@@ -418,8 +418,8 @@
                 <div class="bx-warn"><i class="fas fa-triangle-exclamation"></i> 批量执行属于高危操作，脚本内容与结果都会留痕。</div>
                 <button class="bx-btn-ghost" v-if="activeTask && activeTask.status === 'running'" @click="cancelTask">停止当前任务</button>
                 <button class="bx-btn-ghost" @click="fetchAssets">刷新资产</button>
-                <button class="bx-btn" @click="confirmRun" :disabled="submitting || selectedIds.length === 0">
-                  <i class="fas fa-play"></i> {{ submitting ? '提交中...' : '开始执行' }}
+                <button class="bx-btn" @click="confirmRun" :disabled="submitting || confirmLoading || selectedIds.length === 0">
+                  <i class="fas" :class="confirmLoading ? 'fa-spinner fa-spin' : 'fa-play'"></i> {{ confirmLoading ? '渲染脚本中...' : (submitting ? '提交中...' : '开始执行') }}
                 </button>
               </div>
             </div>
@@ -489,7 +489,8 @@
           <div class="bx-modal-body">
             <div class="bx-error" v-if="lastError"><i class="fas fa-circle-exclamation"></i> {{ lastError }}</div>
             <span class="bx-modal-label">即将在 <span style="color:#d03050">{{ selectedIds.length }}</span> 台主机上执行以下内容（{{ form.shell }}）</span>
-            <pre class="bx-code">{{ form.script }}</pre>
+            <div class="bx-hint" style="margin:-2px 0 8px;color:#2d6a9f">来源：{{ confirmSource }}</div>
+            <pre class="bx-code">{{ confirmScript }}</pre>
             <div class="bx-hint" style="margin-top:10px">并发 {{ form.concurrency }} 台，单台超时 {{ form.timeout_sec }} 秒。请确认脚本无误，误操作会同时影响所有选中主机。</div>
           </div>
           <div class="bx-modal-foot">
@@ -525,7 +526,7 @@
     </div>
   </script>
 
-  <script src="/assets/js/core.js?v=20261112a"></script>
-  <script src="/assets/js/pages/batch-exec.js?v=20261112l"></script>
+  <script src="/assets/js/core.js?v=20261113a"></script>
+  <script src="/assets/js/pages/batch-exec.js?v=20261211b"></script>
 </body>
 </html>

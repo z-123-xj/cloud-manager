@@ -7,11 +7,21 @@
   <title>资源包 - 云管平台</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☁️</text></svg>" />
   <script src="/assets/js/vue.global.prod.js"></script>
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261110b" />
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261214a" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    .rp-group-row { cursor: pointer; }
+    .rp-group-row:hover { background: #f1f5f9; }
+    .rp-group-row.expanded { background: #eef2ff; }
+    .rp-detail-row > td { background: #f8fafc; padding: 0 !important; }
+    .rp-detail-box { padding: 10px 14px 14px; }
+    .rp-detail-title { font-weight: 600; font-size: 13px; margin-bottom: 8px; color: #334155; }
+    .rp-detail-table { margin: 0 !important; background: #fff; }
+    .rp-chart { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; margin-bottom: 12px; background: #fff; }
+  </style>
 </head>
 <body>
   <div id="app"></div>
@@ -19,7 +29,7 @@
   <script type="text/x-template" id="page-template">
     <div class="page-header">
       <h2>资源包</h2>
-      <p class="page-desc text-gray text-sm" style="margin-top:4px;">实时查询阿里云计费服务的资源包实例（仅返回有效资源包），国内站与国际站自动区分</p>
+      <p class="page-desc text-gray text-sm" style="margin-top:4px;">每小时自动同步，按账号+类型合并记录；支持即将用完提醒、开始使用/用完时间与用量明细</p>
     </div>
 
     <div class="cdn-layout">
@@ -44,9 +54,9 @@
       <div class="cdn-main">
         <div class="filter-bar">
           <div class="filter-row">
-            <input type="text" class="input" placeholder="搜索实例ID / 商品名称 / 账号..." v-model="rpFilters.keyword" @keyup.enter="fetchResourcePackages" />
+            <input type="text" class="input" placeholder="搜索账号 / 产品名称 / 类型..." v-model="rpFilters.keyword" />
             <label class="checkbox-inline"><input type="checkbox" v-model="rpFilters.onlyRemaining" /> 仅显示有剩余</label>
-            <button class="btn btn-primary" @click="fetchResourcePackages">查询</button>
+            <span class="text-gray text-sm" v-if="rpLastSyncAt">最近同步：{{ rpLastSyncAt }}（每小时整点自动同步）</span>
           </div>
         </div>
 
@@ -54,40 +64,133 @@
           <table class="table table-fixed rp-table">
             <thead>
               <tr>
+                <th>账号</th>
                 <th>产品名称</th>
-                <th>商品名称</th>
                 <th>资源包类型</th>
-                <th>资源包实例ID</th>
-                <th>状态</th>
+                <th>实例数</th>
                 <th>总量</th>
                 <th>剩余量</th>
-                <th>生效时间</th>
-                <th>失效时间</th>
+                <th>状态</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="rpLoading"><td colspan="9" class="text-center py-40">加载中...</td></tr>
-              <tr v-else-if="filteredResourcePackages.length === 0"><td colspan="9" class="text-center py-40 text-gray">暂无资源包</td></tr>
-              <tr v-for="item in filteredResourcePackages" :key="item.instance_id">
-                <td>{{ productLabel(item.product_code || item.commodity_code) }}</td>
-                <td>{{ item.remark || '-' }}</td>
-                <td>{{ item.package_type || '-' }}</td>
-                <td class="text-mono text-sm">{{ item.instance_id }}</td>
-                <td><span class="tag" :class="item.status === 'Available' ? 'tag-success' : 'tag-default'">{{ rpStatusLabel(item.status) }}</span></td>
-                <td>{{ item.total_amount }} {{ item.total_unit }}</td>
-                <td>{{ item.remaining_amount }} {{ item.remaining_unit }}</td>
-                <td class="text-mono text-sm">{{ rpTime(item.effective_time) }}</td>
-                <td class="text-mono text-sm">{{ rpTime(item.expiry_time) }}</td>
-              </tr>
+              <tr v-if="rpLoading"><td colspan="7" class="text-center py-40">加载中...</td></tr>
+              <tr v-else-if="filteredResourcePackages.length === 0"><td colspan="7" class="text-center py-40 text-gray">暂无资源包（可点“立即同步”）</td></tr>
+              <template v-for="item in filteredResourcePackages" :key="item.key">
+                <tr class="rp-group-row" :class="{ expanded: isExpanded(item.key) }" @click="toggleGroup(item.key)" title="点击展开/收起">
+                  <td>{{ item.account_name }}<div class="text-gray text-xs">{{ item.site === 'cn' ? '国内站' : '国际站' }}</div></td>
+                  <td>{{ item.product_name || productLabel(item.product_code || item.commodity_code) }}</td>
+                  <td>{{ item.package_type || '-' }}</td>
+                  <td>{{ item.instance_count }}</td>
+                  <td>{{ formatNum(item.total_num) }} {{ item.unit }}</td>
+                  <td>{{ formatNum(item.remaining_num) }} {{ item.unit }}</td>
+                  <td><span class="tag" :class="rpStateClass(item)">{{ rpStateLabel(item) }}</span></td>
+                </tr>
+                <tr v-if="isExpanded(item.key)" class="rp-detail-row">
+                  <td colspan="7">
+                    <div class="rp-detail-box">
+                      <table class="table rp-detail-table">
+                        <thead>
+                          <tr>
+                            <th>实例ID</th>
+                            <th>总量</th>
+                            <th>剩余量</th>
+                            <th>状态</th>
+                            <th>生效时间</th>
+                            <th>失效时间</th>
+                            <th>开始使用</th>
+                            <th>用完时间</th>
+                            <th>操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="inst in item.instances" :key="inst.instance_id">
+                            <td class="text-mono text-sm">{{ inst.instance_id }}</td>
+                            <td>{{ formatNum(inst.total_num) }} {{ item.unit }}</td>
+                            <td>{{ formatNum(inst.remaining_num) }} {{ item.unit }}</td>
+                            <td><span class="tag" :class="rpInstanceStateClass(inst)">{{ rpInstanceStateLabel(inst) }}</span></td>
+                            <td class="text-mono text-sm">{{ rpTime(inst.effective_time) }}</td>
+                            <td class="text-mono text-sm">{{ rpTime(inst.expiry_time) }}</td>
+                            <td class="text-mono text-sm">{{ rpTime(inst.first_used_at) }}</td>
+                            <td class="text-mono text-sm">{{ rpTime(inst.exhausted_at) }}</td>
+                            <td><button class="btn btn-sm" @click="openUsage(inst, item)">用量</button></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
         <p v-if="rpErrors.length" class="text-warning text-sm" style="margin-top:8px;">以下账号获取失败：{{ rpErrors.map(e => e.account_name + '(' + (e.site === 'cn' ? '国内站' : '国际站') + ')').join('、') }}</p>
+
+        <Teleport to="body">
+          <div class="modal-overlay" v-if="rpUsageVisible" @click.self="closeUsage">
+            <div class="modal" style="width:920px; max-width:96vw;">
+              <div class="modal-header">
+                <h3>用量明细 · {{ rpUsageTitle }}</h3>
+                <button class="modal-close" type="button" @click="closeUsage">✕</button>
+              </div>
+              <div class="modal-body">
+                <div class="filter-row" style="margin-bottom:12px;">
+                  <button class="btn btn-sm" :class="{ 'btn-primary': rpUsageGranularity === 'hour' }" @click="rpUsageGranularity = 'hour'">按小时</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': rpUsageGranularity === 'day' }" @click="rpUsageGranularity = 'day'">按天</button>
+                  <select class="input" v-model.number="rpUsageDays" style="width:110px;">
+                    <option :value="1">近 1 天</option>
+                    <option :value="3">近 3 天</option>
+                    <option :value="7">近 7 天</option>
+                    <option :value="30">近 30 天</option>
+                  </select>
+                  <span class="text-gray text-sm">用量来自每小时同步快照的差值；快照数=该时段内参与计算的快照条数</span>
+                </div>
+                <div class="rp-chart" v-if="rpUsageChart.length" style="position:relative;">
+                  <div v-if="rpHoverBar" class="rp-chart-tip">
+                    {{ rpHoverBar.bucket }}　用量 {{ formatNum(rpHoverBar.used) }}<template v-if="rpUsageUnit"> {{ rpUsageUnit }}</template>　快照 {{ rpHoverBar.snapshots }} 条
+                  </div>
+                  <svg :viewBox="'0 0 ' + rpChartWidth + ' ' + rpChartHeight" preserveAspectRatio="none" style="width:100%; height:240px;">
+                    <line :x1="44" :y1="8" :x2="44" :y2="rpChartHeight - 28" stroke="#cbd5e1" stroke-width="1" />
+                    <line :x1="44" :y1="rpChartHeight - 28" :x2="rpChartWidth - 8" :y2="rpChartHeight - 28" stroke="#cbd5e1" stroke-width="1" />
+                    <text x="8" y="16" font-size="11" fill="#64748b">峰值 {{ formatNum(rpUsageMax) }}<template v-if="rpUsageUnit"> {{ rpUsageUnit }}</template></text>
+                    <g v-for="bar in rpUsageChart" :key="bar.bucket"
+                       @mouseenter="rpHoverBar = bar" @mouseleave="rpHoverBar = null">
+                      <rect :x="bar.x" :y="bar.y" :width="bar.w" :height="bar.h" rx="2" fill="#3b82f6" opacity="0.85" />
+                      <!-- 透明宽命中区：柱子很窄时也能悬停到 -->
+                      <rect :x="bar.x - 6" :y="8" :width="bar.w + 12" :height="rpChartHeight - 36" fill="transparent" />
+                      <text v-if="bar.showLabel" :x="bar.x + bar.w / 2" :y="rpChartHeight - 10" text-anchor="middle" font-size="10" fill="#64748b">{{ bar.shortLabel }}</text>
+                    </g>
+                  </svg>
+                </div>
+                <div class="table-wrapper" style="max-height:260px; overflow:auto;">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>用量<template v-if="rpUsageUnit">（{{ rpUsageUnit }}）</template></th>
+                        <th title="每小时同步一次快照，快照数=该时段内参与计算用量的快照条数（按天看通常为24条）">快照数（条）</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-if="rpUsageLoading"><td colspan="3" class="text-center py-30">加载中...</td></tr>
+                      <tr v-else-if="rpUsageList.length === 0"><td colspan="3" class="text-center py-30 text-gray">暂无用量数据</td></tr>
+                      <tr v-for="row in rpUsageList" :key="row.bucket">
+                        <td class="text-mono text-sm">{{ row.bucket }}</td>
+                        <td>{{ formatNum(row.used) }}<span v-if="rpUsageUnit" class="text-gray text-sm"> {{ rpUsageUnit }}</span></td>
+                        <td>{{ row.snapshots }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Teleport>
       </div>
     </div>
   </script>
 
-  <script src="/assets/js/core.js?v=20261112a"></script>
-  <script src="/assets/js/pages/resource-packages.js?v=20261108i"></script>
+  <script src="/assets/js/core.js?v=20261113a"></script>
+  <script src="/assets/js/pages/resource-packages.js?v=20261214b"></script>
 </body>
 </html>

@@ -52,9 +52,15 @@ func Router(r *gin.RouterGroup) {
 	// ECS漏斗筛选选项  GET /api/ecs/filter-options
 	r.GET("/ecs/filter-options", GetEcsFilterOptions)
 
-	// ===== 阿里云资源包（实时调计费 BssOpenApi，汇总国内站+国际站，不落库） =====
+	// ===== 阿里云资源包（每小时自动同步落库，按账号+类型合并展示） =====
 	// GET /api/resource-packages?account_id=xxx   （account_id 为空则汇总所有阿里云账号）
 	r.GET("/resource-packages", GetResourcePackages)
+	// GET /api/resource-packages/usage?account_id=&instance_id=&product_code=&commodity_code=&package_type=&granularity=hour|day&days=7
+	r.GET("/resource-packages/usage", GetResourcePackageUsage)
+
+	// ===== 阿里云 SSL 证书管理（实时调 CAS 2020-04-07，不落库） =====
+	// GET /api/ssl-certificates?account_id=xxx   （account_id 为空则汇总所有阿里云账号）
+	r.GET("/ssl-certificates", GetSslCertificates)
 	// 手动ECS实例 CRUD（管理员）
 	r.POST("/ecs", CreateEcsInstance)
 	r.PUT("/ecs/:id", UpdateEcsInstance)

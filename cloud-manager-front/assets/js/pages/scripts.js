@@ -394,7 +394,7 @@
         const d = await api('/api/bastion/scripts?id=' + encodeURIComponent(s.id), { method: 'DELETE' });
         if (!d) return;
         if (d.prune_warn) {
-          showToast('脚本已删除，但分类目录未清理：' + d.prune_warn, 'error');
+          showToast('脚本已删除；分类目录中还有其它脚本，目录保留', 'success');
         } else {
           showToast(d.pruned ? '已删除脚本，空的分类目录也已清理' : '已删除', 'success');
         }

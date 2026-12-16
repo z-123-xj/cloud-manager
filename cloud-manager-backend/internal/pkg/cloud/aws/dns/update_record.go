@@ -67,8 +67,17 @@ func UpdateRecordHandler(c *gin.Context) {
 	if ttl == 0 {
 		ttl = 300
 	}
+	if newType == "MX" {
+		if newPriority <= 0 {
+			newPriority = 10
+		}
+		if newPriority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	}
 	val := newValue
-	if newType == "MX" && newPriority > 0 {
+	if newType == "MX" {
 		val = fmt.Sprintf("%d %s", newPriority, newValue)
 	}
 

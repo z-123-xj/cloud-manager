@@ -1,0 +1,43 @@
+{
+  "name": "安装 Memcached",
+  "category": "ubuntu24",
+  "description": "Ubuntu 24.04 源码编译安装 Memcached 1.6.45，按起始端口连续创建多个 systemd 实例，监听地址自动探测内网 IP。版本、运行用户、安装目录、线程数、最大连接数固定写死，仅暴露实例数/起始端口/单实例内存三个参数。",
+  "shell": "bash",
+  "timeout_sec": 1800,
+  "concurrency": 3,
+  "params": [
+    {
+      "key": "memcached_initialize_number",
+      "label": "实例数量",
+      "type": "number",
+      "default": "6",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1,
+      "max": 64
+    },
+    {
+      "key": "memcached_start_port",
+      "label": "起始端口",
+      "type": "number",
+      "default": "11211",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1024,
+      "max": 65535
+    },
+    {
+      "key": "memcached_mem_size",
+      "label": "单实例内存(MB)",
+      "type": "number",
+      "default": "1024",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 64,
+      "max": 65536
+    }
+  ]
+}

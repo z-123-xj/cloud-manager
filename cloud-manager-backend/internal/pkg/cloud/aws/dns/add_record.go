@@ -55,8 +55,17 @@ func AddRecordHandler(c *gin.Context) {
 	if ttl == 0 {
 		ttl = 300
 	}
+	if req.Type == "MX" {
+		if req.Priority <= 0 {
+			req.Priority = 10
+		}
+		if req.Priority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	}
 	value := req.Value
-	if req.Type == "MX" && req.Priority > 0 {
+	if req.Type == "MX" {
 		value = fmt.Sprintf("%d %s", req.Priority, req.Value)
 	}
 

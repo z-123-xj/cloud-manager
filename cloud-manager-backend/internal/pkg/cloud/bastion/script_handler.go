@@ -176,7 +176,7 @@ func pruneEmptyCategory(root, shPath string) (bool, string) {
 		}
 	}
 	if len(kept) > 0 {
-		return false, "分类目录里还有其它文件: " + strings.Join(kept, ", ")
+		return false, "分类目录保留（还有其它脚本）: " + strings.Join(kept, ", ")
 	}
 	for _, e := range entries {
 		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {

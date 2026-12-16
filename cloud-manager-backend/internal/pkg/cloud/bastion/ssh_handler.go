@@ -257,6 +257,8 @@ func SSHTerminal(c *gin.Context) {
 			return
 		}
 		// 新建会话：shell 在会话内持久保活，不随 WS 断开而关闭（仅由超时回收或主动断开回收）
+		// 把本次实际使用的凭证写回资产行（服务端记忆，供后台自动连接复用）
+		rememberEcsCredential(uint64(ecsID), credID, uid)
 	}
 
 	// 附着 WebSocket：回放已有输出缓冲，刷新后恢复之前的屏幕内容与历史
@@ -269,7 +271,9 @@ func SSHTerminal(c *gin.Context) {
 		"port":       strconv.Itoa(port),
 	}
 	d, _ := json.Marshal(data)
-	ws.WriteMessage(websocket.TextMessage, d)
+	// Attach 之后 pump 已在写同一个 WS，必须走 SessionInfo.WriteText（内部 wsMu 串行化），
+	// 直接 ws.WriteMessage 会与 pump 并发写导致 "concurrent write to websocket connection" panic。
+	sess.WriteText(d)
 	logger.Debug("bastion", "已发送connected", "host", host, "session_id", sess.ID, "reused", sessionID != "")
 
 	// WebSocket → SSH stdin（仅真实输入写入远端；心跳/resize 不计入活跃，因此空闲超时生效）
@@ -300,6 +304,8 @@ func SSHTerminal(c *gin.Context) {
 	logger.Debug("bastion", "WebSocket断开（会话保活）", "session_id", sess.ID)
 }
 
+// sendWSMsg 仅用于会话尚未创建、输出泵未启动的错误提示（连接数满 / SSH 建连失败）。
+// 会话创建并 Attach 之后必须改用 sess.WriteText，否则会与 pump 并发写同一 WS 而 panic。
 func sendWSMsg(ws *websocket.Conn, msgType, msg string) {
 	d, _ := json.Marshal(map[string]string{"type": msgType, "msg": msg})
 	ws.WriteMessage(websocket.TextMessage, d)
@@ -419,7 +425,23 @@ func ListDir(c *gin.Context) {
 
 	files, realPath, err := ssh.ListFiles(sess.Client, dirPath)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "列目录失败: " + err.Error()})
+		logger.Error("bastion", "列目录失败", "session_id", sessionID, "path", dirPath, "err", err)
+		msg := err.Error()
+		status := http.StatusInternalServerError
+		switch {
+		case strings.Contains(msg, "not a directory"):
+			status = http.StatusBadRequest
+			msg = "路径不是目录: " + msg
+		case strings.Contains(msg, "no such file") || strings.Contains(msg, "does not exist"):
+			status = http.StatusNotFound
+			msg = "目录不存在或已被删除: " + msg
+		case strings.Contains(msg, "permission denied"):
+			status = http.StatusForbidden
+			msg = "没有权限访问该目录: " + msg
+		default:
+			msg = "列目录失败: " + msg
+		}
+		c.JSON(status, gin.H{"code": status, "msg": msg})
 		return
 	}
 

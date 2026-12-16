@@ -100,6 +100,39 @@ func scheduleDailySync() {
 	}
 }
 
+// scheduleHourlyResourcePackageSync 资源包只在每个小时整点同步一次；用相邻两次快照差值记录上一小时用量。
+func scheduleHourlyResourcePackageSync() {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.Error("sync", "资源包定时同步PANIC恢复", "panic", r, "stack", string(debug.Stack()))
+			go scheduleHourlyResourcePackageSync()
+		}
+	}()
+
+	run := func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Error("sync", "资源包单次同步异常", "panic", r, "stack", string(debug.Stack()))
+			}
+		}()
+		count, errs, err := cloud.SyncResourcePackages()
+		if err != nil {
+			logger.Error("sync", "资源包同步失败", "err", err)
+			return
+		}
+		logger.Info("sync", "资源包同步完成", "count", count, "failed_accounts", len(errs))
+	}
+
+	// 只在每个小时整点同步；不再启动时立即同步，避免中途产生非整点快照
+	for {
+		now := time.Now()
+		next := now.Truncate(time.Hour).Add(time.Hour)
+		timer := time.NewTimer(time.Until(next))
+		<-timer.C
+		run()
+	}
+}
+
 func main() {
 	// 启动参数：--config 指定配置文件路径（默认读取当前工作目录下的 config.yaml）
 	// 启动参数：--init 执行一次性初始化（空库导入表结构 + 创建 admin），完成后退出
@@ -128,6 +161,12 @@ func main() {
 	if err := models.InitDB(&dbConfig); err != nil {
 		log.Fatalf("数据库初始化失败: %v", err)
 	}
+	// 幂等创建资源包表，避免旧库未执行 init_db.sql 导致每小时同步报 1146
+	if err := models.EnsureResourcePackageTables(); err != nil {
+		log.Fatalf("资源包表初始化失败: %v", err)
+	}
+	// 修复历史改动账号名后，资源表（DNS 目录等）仍显示旧名称的问题
+	models.SyncAccountNamesToResources()
 
 	// 2.1 若指定 init 子命令：执行初始化（幂等）后退出，不启动 HTTP 服务
 	if initFlag {
@@ -153,6 +192,8 @@ func main() {
 
 	// 3. 启动每天凌晨 0 点自动同步定时任务
 	go scheduleDailySync()
+	// 3.0 启动资源包每小时自动同步（启动时先跑一次）
+	go scheduleHourlyResourcePackageSync()
 
 	// 3.1 注入堡垒机 SSH 会话超时配置（分钟）
 	ssh.SetSessionTimeout(config.GetBastionConfig().SessionTimeout)
@@ -162,12 +203,12 @@ func main() {
 	// HTTP 服务器资源限制
 	sc := config.GetServerConfig()
 	srv := &http.Server{
-		Addr:              fmt.Sprintf(":%d", sc.Port),
-		Handler:           r,
-		ReadTimeout:       time.Duration(sc.ReadTimeout) * time.Second,
-		WriteTimeout:      time.Duration(sc.WriteTimeout) * time.Second,
-		IdleTimeout:       time.Duration(sc.IdleTimeout) * time.Second,
-		MaxHeaderBytes:    1 << 20, // 请求头最大 1MB
+		Addr:           fmt.Sprintf(":%d", sc.Port),
+		Handler:        r,
+		ReadTimeout:    time.Duration(sc.ReadTimeout) * time.Second,
+		WriteTimeout:   time.Duration(sc.WriteTimeout) * time.Second,
+		IdleTimeout:    time.Duration(sc.IdleTimeout) * time.Second,
+		MaxHeaderBytes: 1 << 20, // 请求头最大 1MB
 	}
 
 	// 优雅关闭

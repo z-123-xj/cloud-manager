@@ -55,9 +55,19 @@ func AddRecordHandler(c *gin.Context) {
 	if req.Weight == 0 {
 		req.Weight = 1
 	}
+	// 腾讯云 DNSPod 的 MX 优先级必填（1~20，这里按 1~65535 校验），前端默认 0 时给默认值
+	if req.Type == "MX" {
+		if req.Priority <= 0 {
+			req.Priority = 10
+		}
+		if req.Priority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	}
 
-	fmt.Printf("  [DNS添加-腾讯云] DomainName=%s, RR=%s, Type=%s, Value=%s, TTL=%d, Line=%s, Weight=%d\n",
-		req.DomainName, req.RR, req.Type, req.Value, req.TTL, req.Line, req.Weight)
+	fmt.Printf("  [DNS添加-腾讯云] DomainName=%s, RR=%s, Type=%s, Value=%s, TTL=%d, Line=%s, Weight=%d, Priority=%d\n",
+		req.DomainName, req.RR, req.Type, req.Value, req.TTL, req.Line, req.Weight, req.Priority)
 
 	client, err := createClient(accessKeyID, accessKeySecret)
 	if err != nil {
@@ -74,8 +84,8 @@ func AddRecordHandler(c *gin.Context) {
 	request.TTL = common.Uint64Ptr(uint64(req.TTL))
 	request.Weight = common.Uint64Ptr(uint64(req.Weight))
 
-	// MX记录需要设置优先级
-	if req.Type == "MX" && req.Priority > 0 {
+	// MX 记录必须显式提交优先级
+	if req.Type == "MX" {
 		request.MX = common.Uint64Ptr(uint64(req.Priority))
 	}
 

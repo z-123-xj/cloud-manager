@@ -1,0 +1,54 @@
+{
+  "name": "安装 MySQL 8.4.4",
+  "category": "ubuntu24",
+  "description": "Ubuntu 24.04 x86_64 安装 MySQL 8.4.4 官方 glibc2.28 通用二进制，my.cnf 已内联。数据目录非空时直接退出并提示人工确认，绝不自动清空或覆盖已有数据。参数值由控制端统一校验，不允许引号、$、分号、管道等 shell 元字符。",
+  "shell": "bash",
+  "timeout_sec": 3600,
+  "concurrency": 1,
+  "params": [
+    {
+      "key": "mysql_root_pwd",
+      "label": "MySQL root 密码",
+      "type": "text",
+      "default": "",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "mysql_business_user",
+      "label": "业务账号",
+      "type": "text",
+      "default": "ZgdsGgs4dgF3",
+      "required": true,
+      "options": null,
+      "regex": "^[A-Za-z_][A-Za-z0-9_]{0,31}$",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "mysql_business_pwd",
+      "label": "业务账号密码",
+      "type": "text",
+      "default": "",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "mysql_data_dir",
+      "label": "数据目录",
+      "type": "text",
+      "default": "/data/mysql",
+      "required": true,
+      "options": null,
+      "regex": "^/[A-Za-z0-9_/-]+$",
+      "min": null,
+      "max": null
+    }
+  ]
+}

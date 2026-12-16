@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -18,14 +19,74 @@ type accountOption struct {
 	Platform string `json:"platform"`
 }
 
+// accountOptionsFromTable 生成账号筛选目录：以业务表里实际有数据的账号为准（无资源的账号不展示），
+// 但账号名和平台一律取 cloud_accounts 的实时值，确保目录名始终跟随「云平台账号管理」改名/换平台，
+// 不再依赖各业务表 account_name 快照（历史快照可能不一致）。
+func accountOptionsFromTable(table string) []accountOption {
+	// 业务表实际存在的 (account_id, platform)，用于过滤掉没有资源的账号
+	type row struct {
+		AccountID string
+		Platform  string
+	}
+	var rows []row
+	db := models.DB.Table(table)
+	if err := db.Select("DISTINCT account_id, platform").Scan(&rows).Error; err != nil {
+		return []accountOption{}
+	}
+
+	// cloud_accounts 实时账号信息（name/platform）
+	var accounts []models.CloudAccount
+	models.DB.Select("account_id, name, platform").Find(&accounts)
+	info := make(map[string]models.CloudAccount, len(accounts))
+	for _, a := range accounts {
+		info[a.AccountID] = a
+	}
+
+	out := make([]accountOption, 0, len(rows))
+	seen := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		name, platform := r.Platform, r.Platform
+		if a, ok := info[r.AccountID]; ok {
+			name = a.Name
+			platform = a.Platform
+		}
+		// 同一账号名+平台去重（业务表可能有多个 account_id 对应同一显示名）
+		k := name + "|" + platform
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, accountOption{Name: name, Platform: platform})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Platform != out[j].Platform {
+			return out[i].Platform < out[j].Platform
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
 // GetDomainFilterOptions 获取域名漏斗选项（账号、平台） GET /api/domains/filter-options
 func GetDomainFilterOptions(c *gin.Context) {
-	var accounts []string
-	models.DB.Model(&models.Domain{}).Distinct("account_name").Pluck("account_name", &accounts)
-	var platforms []string
-	models.DB.Model(&models.Domain{}).Distinct("platform").Pluck("platform", &platforms)
-	var accountOptions []accountOption
-	models.DB.Raw("SELECT DISTINCT account_name AS name, platform FROM domains ORDER BY platform, account_name").Scan(&accountOptions)
+	// 目录名实时取 cloud_accounts，跟随账号管理改名（业务表仅用于筛出有资源的账号）
+	accountOptions := accountOptionsFromTable("domains")
+	platformSet := make(map[string]bool, len(accountOptions))
+	accountsSet := make(map[string]bool, len(accountOptions))
+	for _, a := range accountOptions {
+		platformSet[a.Platform] = true
+		accountsSet[a.Name] = true
+	}
+	platforms := make([]string, 0, len(platformSet))
+	accounts := make([]string, 0, len(accountsSet))
+	for p := range platformSet {
+		platforms = append(platforms, p)
+	}
+	for n := range accountsSet {
+		accounts = append(accounts, n)
+	}
+	sort.Strings(platforms)
+	sort.Strings(accounts)
 
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,

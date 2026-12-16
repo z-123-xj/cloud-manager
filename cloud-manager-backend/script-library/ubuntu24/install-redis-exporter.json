@@ -1,0 +1,71 @@
+{
+  "name": "Redis Exporter 监控（独立）",
+  "category": "ubuntu24",
+  "description": "批量只选中要安装监控的主机，不需要选中 Prometheus 节点。本脚本只安装 redis_exporter（按起始端口连续实例，监听 9121+）；PROM_NODE 填 Prometheus 节点 IP，批量完成后后端用该资产上次连接的凭证自动写入 redis_targets.yml，不影响 node/mysql/memcached targets。release 标签从 Prometheus 节点 /usr/local/prometheus/targets/hostnames.txt 读取 IP->主机名映射（每行：IP 主机名，也兼容 IP:主机名 / IP=主机名），未配置则用 IP。",
+  "shell": "bash",
+  "timeout_sec": 1800,
+  "concurrency": 5,
+  "params": [
+    {
+      "key": "ACTION",
+      "label": "install=安装并注册 / uninstall=从Prometheus注销，不卸载本机exporter",
+      "type": "select",
+      "default": "install",
+      "required": true,
+      "options": [
+        "install",
+        "uninstall"
+      ],
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "NETWORK",
+      "label": "注册IP类型（public=公网IP / private=内网IP）",
+      "type": "select",
+      "default": "public",
+      "required": true,
+      "options": [
+        "public",
+        "private"
+      ],
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "PROM_NODE",
+      "label": "Prometheus节点IP（无需选中该资产，批量完成后后端自动写入redis_targets.yml；留空则不注册）",
+      "type": "text",
+      "default": "47.57.237.221",
+      "required": false,
+      "options": null,
+      "regex": "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "REDIS_START_PORT",
+      "label": "Redis 起始端口（与安装脚本一致）",
+      "type": "number",
+      "default": "4601",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1024,
+      "max": 65535
+    },
+    {
+      "key": "REDIS_COUNT",
+      "label": "Redis 实例数量（与安装脚本一致）",
+      "type": "number",
+      "default": "8",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1,
+      "max": 64
+    }
+  ]
+}

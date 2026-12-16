@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS `ecs_instances` (
     `creation_time` datetime DEFAULT NULL COMMENT 'ECS实例创建时间 (阿里云API返回)',
     `is_offline` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否下线: 0=在线, 1=已下线',
     `source` varchar(20) NOT NULL DEFAULT 'sync' COMMENT '来源: sync(云API同步)/manual(手动添加)',
+    `last_credential_id` int NOT NULL DEFAULT 0 COMMENT '堡垒机上次连接该资产使用的凭证ID',
+    `last_credential_user_id` int NOT NULL DEFAULT 0 COMMENT '上次使用该凭证的用户ID(区分使用者避免互相覆盖)',
+    `last_credential_used_at` datetime DEFAULT NULL COMMENT '上次使用凭证的时间',
     `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录入库时间',
     `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '记录更新时间',
     PRIMARY KEY (`id`),
@@ -319,6 +322,13 @@ CREATE TABLE IF NOT EXISTS `cdn_domains` (
 --     ADD COLUMN `cert_type` VARCHAR(50) DEFAULT NULL COMMENT '证书类型：free/paid 等（阿里云）',
 --     ADD COLUMN `cert_expire_time` VARCHAR(50) DEFAULT NULL COMMENT '证书到期时间（原始字符串）';
 
+-- 手动迁移：若 ecs_instances 表已存在（升级场景），新建库无需执行本段。
+-- 用于把“上次连接凭证记忆”从浏览器 localStorage 收敛到资产表：
+-- ALTER TABLE `ecs_instances`
+--     ADD COLUMN `last_credential_id` INT NOT NULL DEFAULT 0 COMMENT '堡垒机上次连接该资产使用的凭证ID',
+--     ADD COLUMN `last_credential_user_id` INT NOT NULL DEFAULT 0 COMMENT '上次使用该凭证的用户ID',
+--     ADD COLUMN `last_credential_used_at` DATETIME DEFAULT NULL COMMENT '上次使用凭证的时间';
+
 -- 登录尝试记录表（频率限制用，验证码错误不计入，由外层拦截）
 CREATE TABLE IF NOT EXISTS `login_attempts` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
@@ -383,3 +393,59 @@ CREATE TABLE IF NOT EXISTS `batch_task_results` (
     INDEX `idx_task_id` (`task_id`),
     INDEX `idx_ecs_id` (`ecs_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='批量执行单台结果表';
+
+-- 资源包当前状态表（每小时同步，保存生命周期时间）
+CREATE TABLE IF NOT EXISTS `resource_packages` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    `account_id` VARCHAR(50) NOT NULL COMMENT '云账号业务ID',
+    `account_name` VARCHAR(100) NOT NULL COMMENT '账号名称快照',
+    `platform` VARCHAR(20) NOT NULL DEFAULT 'aliyun' COMMENT '平台',
+    `site` VARCHAR(10) NOT NULL DEFAULT 'cn' COMMENT '站点 cn/intl',
+    `instance_id` VARCHAR(100) NOT NULL COMMENT '资源包实例ID',
+    `product_code` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '产品代码',
+    `commodity_code` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '商品码',
+    `package_type` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '资源包类型',
+    `remark` VARCHAR(255) DEFAULT NULL COMMENT '商品名称',
+    `status` VARCHAR(50) DEFAULT NULL COMMENT '云上状态',
+    `effective_time` VARCHAR(50) DEFAULT NULL COMMENT '生效时间',
+    `expiry_time` VARCHAR(50) DEFAULT NULL COMMENT '失效时间',
+    `total_amount` VARCHAR(100) DEFAULT NULL COMMENT '总量原文',
+    `total_unit` VARCHAR(50) DEFAULT NULL COMMENT '总量单位',
+    `remaining_amount` VARCHAR(100) DEFAULT NULL COMMENT '剩余量原文',
+    `remaining_unit` VARCHAR(50) DEFAULT NULL COMMENT '剩余量单位',
+    `region` VARCHAR(100) DEFAULT NULL COMMENT '地域',
+    `total_num` DOUBLE NOT NULL DEFAULT 0 COMMENT '总量数值',
+    `remaining_num` DOUBLE NOT NULL DEFAULT 0 COMMENT '剩余量数值',
+    `first_seen_at` DATETIME NOT NULL COMMENT '首次发现时间',
+    `last_seen_at` DATETIME NOT NULL COMMENT '最近一次同步发现时间',
+    `first_used_at` DATETIME DEFAULT NULL COMMENT '首次观察到开始使用时间',
+    `exhausted_at` DATETIME DEFAULT NULL COMMENT '观察到用完/消失时间',
+    `current_state` VARCHAR(20) NOT NULL DEFAULT 'active' COMMENT 'active/exhausted/missing',
+    `low_stock` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '即将用完: 1-是',
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_rp_instance` (`account_id`, `instance_id`),
+    KEY `idx_rp_account` (`account_id`),
+    KEY `idx_rp_type` (`product_code`, `commodity_code`, `package_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='资源包当前状态表';
+
+-- 资源包用量快照表（按小时/按天统计消耗）
+CREATE TABLE IF NOT EXISTS `resource_package_usage` (
+    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    `account_id` VARCHAR(50) NOT NULL COMMENT '云账号业务ID',
+    `instance_id` VARCHAR(100) NOT NULL COMMENT '资源包实例ID',
+    `product_code` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '产品代码',
+    `commodity_code` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '商品码',
+    `package_type` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '资源包类型',
+    `unit` VARCHAR(50) DEFAULT NULL COMMENT '用量单位',
+    `snapshot_at` DATETIME NOT NULL COMMENT '快照时间',
+    `total_num` DOUBLE NOT NULL DEFAULT 0 COMMENT '总量数值',
+    `remaining_num` DOUBLE NOT NULL DEFAULT 0 COMMENT '快照剩余量',
+    `used_delta` DOUBLE NOT NULL DEFAULT 0 COMMENT '相对上次快照的消耗量',
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_rpu_snapshot` (`instance_id`, `snapshot_at`),
+    KEY `idx_rpu_query` (`account_id`, `product_code`, `commodity_code`, `package_type`, `snapshot_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='资源包用量快照表';
+

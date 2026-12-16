@@ -56,9 +56,19 @@ func AddRecordHandler(c *gin.Context) {
 	if req.Weight == 0 {
 		req.Weight = 1
 	}
+	// 阿里云 MX 优先级必填且范围 1~65535；前端默认 0 时给一个常用默认值
+	if req.Type == "MX" {
+		if req.Priority <= 0 {
+			req.Priority = 10
+		}
+		if req.Priority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	}
 
-	fmt.Printf("  [DNS添加] DomainName=%s, RR=%s, Type=%s, Value=%s, TTL=%d, Line=%s, Weight=%d\n",
-		req.DomainName, req.RR, req.Type, req.Value, req.TTL, req.Line, req.Weight)
+	fmt.Printf("  [DNS添加] DomainName=%s, RR=%s, Type=%s, Value=%s, TTL=%d, Line=%s, Weight=%d, Priority=%d\n",
+		req.DomainName, req.RR, req.Type, req.Value, req.TTL, req.Line, req.Weight, req.Priority)
 
 	// 配置 API 请求参数
 	params := CreateCommonAPIParams("AddDomainRecord", dnsVersion)
@@ -73,8 +83,8 @@ func AddRecordHandler(c *gin.Context) {
 		"Line":       tea.String(req.Line),
 		"Weight":     tea.Int(req.Weight),
 	}
-	// Priority 仅在 > 0 时传递（MX记录需要）
-	if req.Priority > 0 {
+	// MX 记录必须显式传 Priority，0 会被阿里云拒绝
+	if req.Type == "MX" {
 		queries["Priority"] = tea.Int64(req.Priority)
 	}
 	// 注意：AddDomainRecord API 不支持 Remark 参数，备注需要在添加成功后单独调用 UpdateDomainRecordRemark 设置

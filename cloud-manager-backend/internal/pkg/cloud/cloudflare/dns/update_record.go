@@ -88,11 +88,8 @@ func UpdateRecordHandler(c *gin.Context) {
 	if ttl == 0 {
 		ttl = current.TTL
 	}
-	// Priority：0 沿用当前值（注意 MX 优先级 0 合法，当前值同样按此处理，与阿里云逻辑一致）
+	// Priority：MX 优先级 0 是合法值，前端编辑表单会预填当前值，直接采用提交的优先级即可。
 	priority := req.Priority
-	if priority == 0 {
-		priority = currentItem.Priority
-	}
 
 	// ===== 校验：TTL / 结构化类型 / 备注长度 =====
 	if !validCFTTL(ttl) {
@@ -101,6 +98,10 @@ func UpdateRecordHandler(c *gin.Context) {
 	}
 	if cfStructuredTypes[recType] {
 		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": recType + " 为结构化记录类型，请直接在 Cloudflare 面板配置"})
+		return
+	}
+	if recType == "MX" && (priority < 0 || priority > 65535) {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 0~65535 的整数"})
 		return
 	}
 	if len([]rune(req.Remark)) > 100 {
@@ -124,8 +125,8 @@ func UpdateRecordHandler(c *gin.Context) {
 		// remark 按"期望值"语义：前端表单预填当前备注，空串即清空
 		"comment": req.Remark,
 	}
-	// priority 仅 MX 需要
-	if recType == "MX" && priority > 0 {
+	// priority 仅 MX 需要，0 也是合法优先级，必须一起提交
+	if recType == "MX" {
 		body["priority"] = priority
 	}
 

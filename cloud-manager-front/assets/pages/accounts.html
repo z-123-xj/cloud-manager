@@ -7,7 +7,7 @@
   <title>云平台账号管理 - 云管平台</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☁️</text></svg>" />
   <script src="/assets/js/vue.global.prod.js"></script>
-  <link rel="stylesheet" href="/assets/css/style.css?v=20261110b" />
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261126b" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -66,6 +66,7 @@
             </td>
             <td class="text-sm">{{ formatDate(item.updated_at) }}</td>
             <td style="white-space:nowrap">
+              <button v-if="isAdmin" class="btn btn-text btn-sm" @click="showAccountSecret(item)">显示Secret</button>
               <button class="btn btn-text btn-sm" @click="openAccountModal(item)">编辑</button>
               <button class="btn btn-text btn-sm" style="color:#ea4335" @click="deleteAccount(item)">删除</button>
             </td>
@@ -154,9 +155,35 @@
         </div>
       </div>
     </Teleport>
+
+    <Teleport to="body">
+      <div class="modal-overlay" v-if="accountSecretVisible">
+        <div class="modal" style="max-width: 560px;">
+          <div class="modal-header">
+            <h2>查看 AccessSecret</h2>
+            <button class="btn-close" @click="accountSecretVisible = false">✕</button>
+          </div>
+          <div class="modal-body">
+            <p class="text-gray text-sm" style="margin:0 0 16px;">
+              账号：{{ accountSecretAccount && accountSecretAccount.name }}
+              <span v-if="accountSecretAccount" class="text-mono">({{ accountSecretAccount.access_key }})</span>
+            </p>
+            <div class="form-group">
+              <label>AccessSecret</label>
+              <input type="text" class="input input-full text-mono" :value="accountSecretValue" readonly />
+              <p v-if="accountSecretLoading" class="text-gray text-sm" style="margin:6px 0 0;">加载中...</p>
+            </div>
+            <p class="text-danger text-sm" style="margin:12px 0 0;">请妥善保管，不要截图或转发给他人。</p>
+          </div>
+          <div style="display:flex; gap:12px; justify-content:flex-end; margin-top:24px">
+            <button class="btn btn-default" @click="accountSecretVisible = false">关闭</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </script>
 
-  <script src="/assets/js/core.js?v=20261112a"></script>
-  <script src="/assets/js/pages/accounts.js?v=20261108i"></script>
+  <script src="/assets/js/core.js?v=20261113a"></script>
+  <script src="/assets/js/pages/accounts.js?v=20261126a"></script>
 </body>
 </html>

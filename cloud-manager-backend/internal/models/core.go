@@ -78,10 +78,12 @@ func InitDB(cfg *config.MysqlConfig) error {
 	// 且全部幂等——只在“确有必要时”（如索引缺失、字符集不对）才真正执行写操作，
 	// 正常库会秒过、几乎无感。
 	go func() {
-		log.Println("[migrate] 开始执行启动自检（CDN列补丁 / 域名去重补索引 / 表字符集转utf8mb4）...")
+		log.Println("[migrate] 开始执行启动自检（CDN列补丁 / ECS凭证记忆列 / 域名去重补索引 / 表字符集转utf8mb4）...")
 		// 幂等确保 cdn_domains 表的证书相关列存在（兼容旧库未执行 init_db.sql 迁移脚本的情况，
 		// 否则同步时新增字段写入会因 Unknown column 失败，导致整张表被清空）。
 		ensureCdnCertColumns()
+		// 幂等确保 ecs_instances 表的“上次连接凭证”记忆列存在（旧库未跑 init_db.sql 时兜底）
+		EnsureEcsCredentialColumns()
 		// 幂等清理 domains 历史重复数据并补建 (account_id, domain_name) 唯一索引
 		// （早期建的表没有该索引，同步会插出重复行，导致前端同域名显示两条）
 		EnsureDomainsUnique()
@@ -110,6 +112,23 @@ func ensureCdnCertColumns() {
 				log.Printf("[migrate] 确保 cdn_domains 列 %s 失败: %v", field, err)
 			} else {
 				log.Printf("[migrate] 已为 cdn_domains 补齐列 %s", field)
+			}
+		}
+	}
+}
+
+// EnsureEcsCredentialColumns 幂等地确认 ecs_instances 表的“上次连接凭证”记忆列已存在。
+// 仅作为“旧库未跑迁移脚本”的兜底；新库由 scripts/init_db.sql 统一建表。
+func EnsureEcsCredentialColumns() {
+	if DB == nil || !DB.Migrator().HasTable(&EcsInstance{}) {
+		return
+	}
+	for _, field := range []string{"LastCredentialID", "LastCredentialUserID", "LastCredentialUsedAt"} {
+		if !DB.Migrator().HasColumn(&EcsInstance{}, field) {
+			if err := DB.Migrator().AddColumn(&EcsInstance{}, field); err != nil {
+				log.Printf("[migrate] 确保 ecs_instances 列 %s 失败: %v", field, err)
+			} else {
+				log.Printf("[migrate] 已为 ecs_instances 补齐列 %s", field)
 			}
 		}
 	}

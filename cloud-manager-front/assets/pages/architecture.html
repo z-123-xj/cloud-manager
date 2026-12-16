@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>架构图 - 云管平台</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>☁️</text></svg>" />
+  <script src="/assets/js/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261116b" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    /* ============================================================
+     * 架构图（前端原型）：全部 ag- 前缀作用域隔离，不依赖全局组件样式
+     * 数据存 localStorage，不调后端接口；结构按后端表形状设计
+     * ============================================================ */
+    .ag-page, .ag-page * { box-sizing: border-box; }
+    .ag-page {
+      flex: 1; min-height: 0; min-height: 560px;
+      display: flex; flex-direction: column; gap: 12px;
+      font-family: 'Inter', sans-serif; color: #1e2d42;
+    }
+    .ag-page h1, .ag-page h2, .ag-page p { margin: 0; }
+
+    /* ---- 顶部工具栏 ---- */
+    .ag-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 14px; flex-wrap: wrap;
+      background: rgba(255,255,255,.82); border: 1px solid rgba(45,106,159,.12);
+      border-radius: 16px; padding: 10px 14px;
+      box-shadow: 0 6px 18px -12px rgba(11,43,68,.35);
+    }
+    .ag-title-box { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ag-title-icon { color: #2d6a9f; font-size: 1.1rem; }
+    .ag-name-input {
+      width: 230px; max-width: 42vw; height: 34px; padding: 0 10px;
+      border: 1px solid rgba(45,106,159,.18); border-radius: 9px;
+      background: #fff; font: 600 14px 'Inter', sans-serif; color: #0b2b44; outline: none;
+    }
+    .ag-name-input:focus { border-color: #2d6a9f; box-shadow: 0 0 0 3px rgba(45,106,159,.1); }
+    .ag-proto-badge {
+      font-size: 11px; font-weight: 600; color: #8a6d1f;
+      background: #fff6dd; border: 1px solid #f2dda1; border-radius: 20px; padding: 3px 9px; white-space: nowrap;
+    }
+    .ag-save-state { font-size: 11px; color: #7a8fa3; white-space: nowrap; }
+    .ag-save-state.dirty { color: #d03050; }
+    .ag-save-state.dirty::before { content: '● '; }
+    .ag-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ag-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; padding: 0 11px; border-radius: 9px;
+      border: 1px solid rgba(45,106,159,.2); background: #fff; color: #1d4e7a;
+      font: 500 12.5px 'Inter', sans-serif; cursor: pointer; white-space: nowrap;
+      transition: background .18s, border-color .18s, box-shadow .18s;
+    }
+    .ag-btn:hover:not(:disabled) { background: #eef5fc; border-color: #2d6a9f; }
+    .ag-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .ag-btn.icon { width: 32px; padding: 0; }
+    .ag-btn.primary { background: linear-gradient(135deg,#1d4e7a,#2d6a9f); color: #fff; border-color: transparent; }
+    .ag-btn.primary:hover { background: linear-gradient(135deg,#14405f,#23628f); }
+    .ag-btn.danger { color: #d03050; border-color: rgba(208,48,80,.3); width: 100%; }
+    .ag-btn.danger:hover { background: #fff1f3; border-color: #d03050; }
+    .ag-sep { width: 1px; height: 20px; background: rgba(45,106,159,.15); margin: 0 3px; }
+    .ag-zoom { font-size: 12px; font-weight: 600; color: #5e7a96; min-width: 42px; text-align: center; }
+    .ag-hidden { display: none; }
+
+    /* ---- 三栏工作区 ---- */
+    .ag-workspace { flex: 1; min-height: 0; display: flex; gap: 12px; }
+    .ag-panel {
+      flex-shrink: 0; min-height: 0; display: flex; flex-direction: column;
+      background: rgba(255,255,255,.88); border: 1px solid rgba(45,106,159,.12);
+      border-radius: 16px; box-shadow: 0 8px 22px -16px rgba(11,43,68,.4);
+    }
+    .ag-left { width: 198px; }
+    .ag-right { width: 252px; }
+    .ag-panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 11px 12px 9px; font-size: 12px; font-weight: 700; color: #0b2b44;
+      border-bottom: 1px solid rgba(45,106,159,.1);
+    }
+    .ag-panel-hint { font-size: 10.5px; font-weight: 400; color: #94a3b8; }
+    .ag-palette { padding: 9px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .ag-palette-item {
+      display: flex; align-items: center; gap: 6px; padding: 7px 8px;
+      border: 1px solid rgba(45,106,159,.14); border-radius: 10px; background: #fff;
+      font-size: 11.5px; color: #33465e; cursor: grab; user-select: none;
+      transition: border-color .18s, transform .18s, box-shadow .18s;
+    }
+    .ag-palette-item:hover { border-color: var(--ag-accent); transform: translateY(-1px); box-shadow: 0 5px 12px -8px rgba(11,43,68,.5); }
+    .ag-palette-item i { color: var(--ag-accent); width: 14px; text-align: center; }
+    .ag-palette-item:active { cursor: grabbing; }
+    .ag-layer-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; }
+    .ag-layer-group { font-size: 10.5px; font-weight: 700; color: #94a3b8; padding: 8px 4px 4px; letter-spacing: .04em; }
+    .ag-layer-empty { font-size: 11px; color: #a8b8c8; padding: 6px 4px; }
+    .ag-layer-item {
+      display: flex; align-items: center; gap: 7px; padding: 6px 7px; border-radius: 8px;
+      font-size: 11.5px; color: #33465e; cursor: pointer;
+    }
+    .ag-layer-item:hover { background: #f2f7fc; }
+    .ag-layer-item.active { background: #e3f0fb; color: #1d4e7a; font-weight: 600; }
+    .ag-layer-item > i { width: 14px; text-align: center; flex-shrink: 0; }
+    .ag-layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ag-layer-del { border: 0; background: transparent; color: #b6c4d2; cursor: pointer; padding: 0 2px; font-size: 12px; }
+    .ag-layer-del:hover { color: #d03050; }
+
+    /* ---- 画布 ---- */
+    .ag-canvas {
+      flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden;
+      border: 1px solid rgba(45,106,159,.16); border-radius: 16px;
+      background-color: #f8fbfe;
+      background-image: radial-gradient(circle, #d3e1ef 1px, transparent 1px);
+      cursor: grab; touch-action: none;
+    }
+    .ag-canvas.panning { cursor: grabbing; }
+    .ag-canvas.connecting { cursor: crosshair; }
+    .ag-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    .ag-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+    .ag-edge-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+    .ag-edge-line { fill: none; stroke: #8fa8bf; stroke-width: 2; transition: stroke .15s, stroke-width .15s; }
+    .ag-edge-line.active { stroke: #2d6a9f; stroke-width: 2.8; }
+    .ag-edge-label { pointer-events: none; }
+    .ag-edge-label-bg { fill: #fff; stroke: rgba(45,106,159,.14); stroke-width: 1; rx: 5; }
+    .ag-edge-label-text { fill: #5e7a96; font: 500 11px 'Inter', sans-serif; text-anchor: middle; dominant-baseline: middle; }
+    .ag-link-preview { fill: none; stroke: #2d6a9f; stroke-width: 2; stroke-dasharray: 6 5; pointer-events: none; }
+
+    .ag-node {
+      position: absolute; height: 66px; display: flex; align-items: center; gap: 10px;
+      padding: 0 13px; border: 1px solid rgba(45,106,159,.16);
+      border-left: 3px solid var(--ag-accent); border-radius: 12px;
+      background: #fff; box-shadow: 0 6px 16px -10px rgba(11,43,68,.55);
+      cursor: move; user-select: none; transition: box-shadow .15s, border-color .15s;
+    }
+    .ag-node:hover { box-shadow: 0 10px 22px -10px rgba(11,43,68,.6); }
+    .ag-node.active { border-color: #2d6a9f; box-shadow: 0 0 0 3px rgba(45,106,159,.16), 0 8px 20px -10px rgba(11,43,68,.6); }
+    .ag-node.ag-t-group { background: rgba(45,106,159,.04); border-style: dashed; }
+    .ag-node.ag-t-note { background: #fffdf3; border-style: dashed; }
+    .ag-node-icon {
+      width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--ag-accent); background: #f2f7fc;
+      background: color-mix(in srgb, var(--ag-accent) 12%, #fff);
+      font-size: 14px;
+    }
+    .ag-node-body { min-width: 0; flex: 1; }
+    .ag-node-label { font-size: 12.5px; font-weight: 700; color: #1e3a5f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ag-node-meta { font-size: 10.5px; color: #94a3b8; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ag-port-out {
+      position: absolute; right: -11px; top: 50%; transform: translateY(-50%);
+      width: 21px; height: 21px; border-radius: 50%; border: 1px solid #2d6a9f;
+      background: #fff; color: #2d6a9f; font-size: 10px; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      cursor: crosshair; opacity: 0; transition: opacity .15s; padding: 0;
+    }
+    .ag-node:hover .ag-port-out, .ag-node.active .ag-port-out, .ag-canvas.connecting .ag-port-out { opacity: 1; }
+    .ag-port-out:hover { background: #2d6a9f; color: #fff; }
+    .ag-port-in {
+      position: absolute; left: -5px; top: 50%; transform: translateY(-50%);
+      width: 9px; height: 9px; border-radius: 50%; background: #c6d7e8; border: 1px solid #fff;
+    }
+    .ag-canvas.connecting .ag-node { outline: 1px dashed rgba(45,106,159,.45); outline-offset: 3px; }
+
+    .ag-canvas-tip {
+      position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+      background: #1d4e7a; color: #fff; font-size: 11.5px; padding: 7px 14px;
+      border-radius: 20px; box-shadow: 0 8px 20px -10px rgba(11,43,68,.7); pointer-events: none;
+    }
+    .ag-canvas-empty {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+      font-size: 13px; color: #9db0c3; pointer-events: none;
+    }
+    .ag-mini-help {
+      position: absolute; left: 12px; bottom: 10px; font-size: 10.5px; color: #9db0c3;
+      background: rgba(255,255,255,.8); padding: 4px 9px; border-radius: 8px; pointer-events: none;
+    }
+
+    /* ---- 属性面板 ---- */
+    .ag-inspector-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+    .ag-inspector-empty { text-align: center; color: #9db0c3; padding: 26px 12px; }
+    .ag-inspector-empty > i { font-size: 1.5rem; }
+    .ag-inspector-empty > p { font-size: 11.5px; margin-top: 8px; }
+    .ag-help-block {
+      margin-top: 20px; text-align: left; background: #f5f9fd; border-radius: 10px;
+      padding: 10px 11px; font-size: 11px; line-height: 1.9; color: #5e7a96;
+    }
+    .ag-help-block b { color: #1d4e7a; }
+    .ag-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
+    .ag-field > label { font-size: 11px; font-weight: 600; color: #5e7a96; }
+    .ag-input {
+      width: 100%; padding: 7px 9px; border: 1px solid rgba(45,106,159,.2);
+      border-radius: 8px; background: #fff; color: #1e2d42;
+      font: 400 12px 'Inter', sans-serif; outline: none;
+    }
+    .ag-input:focus { border-color: #2d6a9f; box-shadow: 0 0 0 3px rgba(45,106,159,.1); }
+    textarea.ag-input { resize: vertical; min-height: 62px; line-height: 1.5; }
+    .ag-field-row { display: flex; gap: 8px; }
+    .ag-field-row .ag-field { flex: 1; min-width: 0; }
+    .ag-readonly { font-size: 11.5px; color: #33465e; background: #f5f9fd; border-radius: 8px; padding: 7px 9px; }
+    .ag-inspector-foot { padding: 10px 12px; border-top: 1px solid rgba(45,106,159,.1); display: flex; gap: 7px; }
+    .ag-inspector-foot .ag-btn.danger { width: auto; flex: 1; }
+
+    @media (max-width: 1180px) {
+      .ag-left { display: none; }
+      .ag-right { width: 220px; }
+    }
+    @media (max-width: 860px) {
+      .ag-right { display: none; }
+      .ag-name-input { width: 170px; }
+      .ag-proto-badge { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <script type="text/x-template" id="page-template">
+    <div class="ag-page">
+      <!-- 顶部工具栏 -->
+      <div class="ag-toolbar">
+        <div class="ag-title-box">
+          <i class="fas fa-diagram-project ag-title-icon"></i>
+          <input class="ag-name-input" v-model="diagram.name" @change="commit()" placeholder="未命名架构图" title="架构图名称">
+          <span class="ag-proto-badge">原型 · 本地存储</span>
+          <span class="ag-save-state" :class="{ dirty: dirty }">{{ dirty ? '未保存' : '已保存' }}</span>
+        </div>
+        <div class="ag-tools">
+          <button class="ag-btn" @click="addNodeAtCenter()" title="在画布中央添加节点"><i class="fas fa-plus"></i> 添加节点</button>
+          <span class="ag-sep"></span>
+          <button class="ag-btn icon" :disabled="!canUndo" @click="undo()" title="撤销 Ctrl+Z"><i class="fas fa-rotate-left"></i></button>
+          <button class="ag-btn icon" :disabled="!canRedo" @click="redo()" title="重做 Ctrl+Y"><i class="fas fa-rotate-right"></i></button>
+          <span class="ag-sep"></span>
+          <button class="ag-btn icon" @click="zoomBy(-0.1)" title="缩小"><i class="fas fa-minus"></i></button>
+          <span class="ag-zoom">{{ zoomPercent }}%</span>
+          <button class="ag-btn icon" @click="zoomBy(0.1)" title="放大"><i class="fas fa-plus"></i></button>
+          <button class="ag-btn icon" @click="fitView()" title="适应画布"><i class="fas fa-expand"></i></button>
+          <span class="ag-sep"></span>
+          <button class="ag-btn" @click="triggerImport()" title="导入 JSON"><i class="fas fa-file-import"></i> 导入</button>
+          <button class="ag-btn" @click="exportJson()" title="导出 JSON"><i class="fas fa-file-export"></i> 导出</button>
+          <input ref="fileInput" class="ag-hidden" type="file" accept="application/json,.json" @change="importJson">
+          <span class="ag-sep"></span>
+          <button class="ag-btn icon" @click="clearCanvas()" title="清空画布"><i class="fas fa-eraser"></i></button>
+          <button class="ag-btn icon" @click="resetDemo()" title="恢复示例数据"><i class="fas fa-rotate"></i></button>
+          <button class="ag-btn" :class="{ primary: dirty }" @click="save()"><i class="fas fa-floppy-disk"></i> 保存</button>
+        </div>
+      </div>
+
+      <!-- 三栏工作区 -->
+      <div class="ag-workspace">
+        <!-- 左：节点类型 + 图层 -->
+        <aside class="ag-panel ag-left">
+          <div class="ag-panel-head">节点类型 <span class="ag-panel-hint">点击 / 拖入</span></div>
+          <div class="ag-palette">
+            <div class="ag-palette-item" v-for="t in nodeTypes" :key="t.type"
+                 :style="{ '--ag-accent': t.color }" draggable="true"
+                 @dragstart="onPaletteDrag($event, t)" @click="addNodeAtCenter(t.type)">
+              <i class="fas" :class="t.icon"></i><span>{{ t.label }}</span>
+            </div>
+          </div>
+          <div class="ag-panel-head">图层 <span class="ag-panel-hint">{{ diagram.nodes.length }} 节点 / {{ diagram.edges.length }} 连线</span></div>
+          <div class="ag-layer-list">
+            <div class="ag-layer-group">节点</div>
+            <div v-if="!diagram.nodes.length" class="ag-layer-empty">暂无节点</div>
+            <div class="ag-layer-item" v-for="n in diagram.nodes" :key="n.id"
+                 :class="{ active: selection && selection.kind === 'node' && selection.id === n.id }"
+                 @click="selectNode(n); focusNode(n)">
+              <i class="fas" :class="typeOf(n.type).icon" :style="{ color: typeOf(n.type).color }"></i>
+              <span class="ag-layer-name">{{ n.label || '未命名' }}</span>
+              <button class="ag-layer-del" @click.stop="deleteNode(n.id)" title="删除节点"><i class="fas fa-xmark"></i></button>
+            </div>
+            <div class="ag-layer-group">连线</div>
+            <div v-if="!diagram.edges.length" class="ag-layer-empty">暂无连线</div>
+            <div class="ag-layer-item" v-for="e in diagram.edges" :key="e.id"
+                 :class="{ active: selection && selection.kind === 'edge' && selection.id === e.id }"
+                 @click="selectEdge(e)">
+              <i class="fas fa-arrow-right-long"></i>
+              <span class="ag-layer-name">{{ e.label || (labelOf(e.source) + ' → ' + labelOf(e.target)) }}</span>
+              <button class="ag-layer-del" @click.stop="deleteEdge(e.id)" title="删除连线"><i class="fas fa-xmark"></i></button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- 中：画布 -->
+        <div class="ag-canvas" ref="canvasEl" :class="{ panning: panning, connecting: !!connecting }"
+             :style="canvasStyle" @pointerdown="onCanvasPointerDown" @dblclick="onCanvasDblClick"
+             @dragover.prevent="noop()" @drop.prevent="onPaletteDrop" @wheel.prevent="onWheel">
+          <div class="ag-world" :style="worldStyle">
+            <svg class="ag-edges" :width="worldW" :height="worldH" viewBox="0 0 4000 3000">
+              <defs>
+                <marker id="ag-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fa8bf"></path>
+                </marker>
+                <marker id="ag-arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="#2d6a9f"></path>
+                </marker>
+              </defs>
+              <g v-for="eg in edgeGeometry" :key="eg.id">
+                <path class="ag-edge-hit" :d="eg.path" @pointerdown.stop="selectEdgeById(eg.id)" @click.stop="selectEdgeById(eg.id)"></path>
+                <path class="ag-edge-line" :class="{ active: eg.active }" :d="eg.path"
+                      :stroke-dasharray="eg.dash" :marker-end="eg.markerEnd" :marker-start="eg.markerStart"></path>
+                <g class="ag-edge-label" v-if="eg.label">
+                  <rect class="ag-edge-label-bg" :x="eg.mx - eg.labelW / 2" :y="eg.my - 10" :width="eg.labelW" height="20" rx="5" ry="5"></rect>
+                  <text class="ag-edge-label-text" :x="eg.mx" :y="eg.my">{{ eg.label }}</text>
+                </g>
+              </g>
+              <path class="ag-link-preview" v-if="linkPreview" :d="linkPreview"></path>
+            </svg>
+            <div class="ag-node" v-for="n in diagram.nodes" :key="n.id"
+                 :class="['ag-t-' + n.type, { active: selection && selection.kind === 'node' && selection.id === n.id }]"
+                 :style="nodeStyle(n)" @pointerdown.stop="onNodePointerDown($event, n)" @click.stop="onNodeClick(n)">
+              <div class="ag-node-icon"><i class="fas" :class="typeOf(n.type).icon"></i></div>
+              <div class="ag-node-body">
+                <div class="ag-node-label">{{ n.label || '未命名' }}</div>
+                <div class="ag-node-meta">{{ typeOf(n.type).label }}<span v-if="n.description"> · {{ n.description }}</span></div>
+              </div>
+              <span class="ag-port-in" title="连线落点"></span>
+              <button class="ag-port-out" @pointerdown.stop="noop()" @click.stop="startConnect(n)" title="从此节点拉出连线"><i class="fas fa-plus"></i></button>
+            </div>
+          </div>
+          <div class="ag-canvas-tip" v-if="connecting">连线模式：点击目标节点完成连线，Esc 取消</div>
+          <div class="ag-canvas-empty" v-if="!diagram.nodes.length">双击画布，或点左上方「添加节点」开始绘制</div>
+          <div class="ag-mini-help">拖拽移动 · 滚轮缩放 · 拖空白平移 · Delete 删除</div>
+        </div>
+
+        <!-- 右：属性 -->
+        <aside class="ag-panel ag-right">
+          <div class="ag-panel-head">属性 <span class="ag-panel-hint">{{ selectionLabel }}</span></div>
+          <div class="ag-inspector-body">
+            <div v-if="!selectedNode && !selectedEdge" class="ag-inspector-empty">
+              <i class="fas fa-mouse-pointer"></i>
+              <p>选中节点或连线后编辑属性</p>
+              <div class="ag-help-block">
+                <p><b>操作提示</b></p>
+                <p>· 点击左侧类型或拖到画布添加节点</p>
+                <p>· 双击画布空白处快速添加服务节点</p>
+                <p>· 点节点右侧 + 再点目标节点完成连线</p>
+                <p>· 拖拽节点移动，拖空白平移画布</p>
+                <p>· Delete 删除选中项，Ctrl+Z 撤销</p>
+                <p>· 数据保存在本机浏览器，导出可备份</p>
+              </div>
+            </div>
+
+            <template v-else-if="selectedNode">
+              <div class="ag-field">
+                <label>名称</label>
+                <input class="ag-input" v-model="selectedNode.label" @change="commit()" placeholder="节点名称">
+              </div>
+              <div class="ag-field">
+                <label>类型</label>
+                <select class="ag-input" v-model="selectedNode.type" @change="commit()">
+                  <option v-for="t in nodeTypes" :key="t.type" :value="t.type">{{ t.label }}</option>
+                </select>
+              </div>
+              <div class="ag-field">
+                <label>描述</label>
+                <textarea class="ag-input" rows="3" v-model="selectedNode.description" @change="commit()" placeholder="补充说明，如版本、端口、负责人"></textarea>
+              </div>
+              <div class="ag-field-row">
+                <div class="ag-field">
+                  <label>X</label>
+                  <input class="ag-input" type="number" v-model.number="selectedNode.x" @change="commit()">
+                </div>
+                <div class="ag-field">
+                  <label>Y</label>
+                  <input class="ag-input" type="number" v-model.number="selectedNode.y" @change="commit()">
+                </div>
+              </div>
+              <div class="ag-field">
+                <label>宽度（px）</label>
+                <input class="ag-input" type="number" min="120" max="360" v-model.number="selectedNode.width" @change="commit()">
+              </div>
+              <button class="ag-btn" style="width:100%" @click="duplicateNode(selectedNode)"><i class="fas fa-copy"></i> 复制节点</button>
+            </template>
+
+            <template v-else-if="selectedEdge">
+              <div class="ag-field">
+                <label>连线标签</label>
+                <input class="ag-input" v-model="selectedEdge.label" @change="commit()" placeholder="如 HTTPS / 读写 / 同步">
+              </div>
+              <div class="ag-field">
+                <label>方向</label>
+                <select class="ag-input" v-model="selectedEdge.direction" @change="commit()">
+                  <option value="forward">单向 →</option>
+                  <option value="both">双向 ↔</option>
+                  <option value="none">无箭头 —</option>
+                </select>
+              </div>
+              <div class="ag-field">
+                <label>线型</label>
+                <select class="ag-input" v-model="selectedEdge.style" @change="commit()">
+                  <option value="solid">实线</option>
+                  <option value="dashed">虚线</option>
+                </select>
+              </div>
+              <div class="ag-field">
+                <label>起点 → 终点</label>
+                <div class="ag-readonly">{{ labelOf(selectedEdge.source) }} → {{ labelOf(selectedEdge.target) }}</div>
+              </div>
+            </template>
+          </div>
+          <div class="ag-inspector-foot" v-if="selectedNode || selectedEdge">
+            <button class="ag-btn danger" @click="deleteSelection()"><i class="fas fa-trash"></i> 删除{{ selectedNode ? '节点' : '连线' }}</button>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </script>
+
+  <script src="/assets/js/core.js?v=20261113a"></script>
+  <script src="/assets/js/pages/architecture.js?v=20261113a"></script>
+</body>
+</html>

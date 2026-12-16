@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>SSL 证书管理 - 云管平台</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔐</text></svg>" />
+  <script src="/assets/js/vue.global.prod.js"></script>
+  <link rel="stylesheet" href="/assets/css/style.css?v=20261116b" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    /* SSL 证书管理：sc- 前缀作用域隔离，复用全局账号目录样式 */
+    .sc-page, .sc-page * { box-sizing: border-box; }
+    .sc-page {
+      flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px;
+      font-family: 'Inter', 'Segoe UI', sans-serif; color: #1e2d42; padding: 2px;
+    }
+    .sc-page h1, .sc-page h2, .sc-page h3, .sc-page p { margin: 0; }
+    .sc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+    .sc-account-dir { align-self: flex-start; }
+
+    .sc-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: rgba(255,255,255,.85); border: 1px solid rgba(45,106,159,.12);
+      border-radius: 14px; padding: 12px 16px;
+      box-shadow: 0 6px 18px -12px rgba(11,43,68,.35);
+    }
+    .sc-title { display: flex; align-items: center; gap: 10px; }
+    .sc-title-icon { color: #2d6a9f; font-size: 1.2rem; }
+    .sc-title h1 { font-size: 17px; font-weight: 700; color: #0b2b44; }
+    .sc-title .sc-sub { font-size: 12px; color: #7a8fa3; margin-top: 2px; }
+    .sc-proto-badge {
+      font-size: 11px; font-weight: 600; color: #8a6d1f; background: #fff6dd;
+      border: 1px solid #f2dda1; border-radius: 20px; padding: 3px 9px; white-space: nowrap;
+    }
+    .sc-account-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; color: #1d4e7a; background: #eaf1f8;
+      border: 1px solid rgba(45,106,159,.14); border-radius: 20px;
+      padding: 3px 9px; white-space: nowrap;
+    }
+    .sc-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .sc-select, .sc-input {
+      height: 34px; padding: 0 10px; border: 1px solid rgba(45,106,159,.2);
+      border-radius: 9px; background: #fff; color: #1d4e7a; font-size: 12.5px; outline: none;
+    }
+    .sc-select:focus, .sc-input:focus { border-color: #2d6a9f; box-shadow: 0 0 0 3px rgba(45,106,159,.1); }
+    .sc-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; padding: 0 12px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+      border: 1px solid rgba(45,106,159,.2); background: #fff; color: #1d4e7a; font-size: 12.5px; font-weight: 500;
+      transition: background .18s, border-color .18s;
+    }
+    .sc-btn:hover { background: #eef5fc; border-color: #2d6a9f; }
+    .sc-btn.primary { background: #2d6a9f; color: #fff; border-color: #2d6a9f; }
+    .sc-btn.primary:hover { background: #245887; }
+
+    .sc-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+    .sc-stat {
+      background: rgba(255,255,255,.85); border: 1px solid rgba(45,106,159,.12);
+      border-radius: 13px; padding: 12px 15px; display: flex; flex-direction: column; gap: 4px;
+      box-shadow: 0 5px 14px -12px rgba(11,43,68,.35);
+    }
+    .sc-stat-label { font-size: 12px; color: #7a8fa3; }
+    .sc-stat-value { font-size: 22px; font-weight: 700; color: #0b2b44; }
+    .sc-stat-value.warn { color: #e07b16; }
+    .sc-stat-value.danger { color: #d03050; }
+
+    .sc-card {
+      background: rgba(255,255,255,.9); border: 1px solid rgba(45,106,159,.12);
+      border-radius: 14px; box-shadow: 0 6px 18px -12px rgba(11,43,68,.35);
+      overflow: hidden; display: flex; flex-direction: column; min-height: 0;
+    }
+    .sc-tabs {
+      display: flex; gap: 2px; padding: 10px 12px 0; border-bottom: 1px solid rgba(45,106,159,.12);
+      flex-wrap: wrap;
+    }
+    .sc-tab {
+      padding: 9px 15px; font-size: 13px; font-weight: 500; color: #6b7f92; cursor: pointer;
+      border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0;
+      display: flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .sc-tab:hover { color: #2d6a9f; background: #f3f8fd; }
+    .sc-tab.active { color: #1d4e7a; background: #fff; border-color: rgba(45,106,159,.18); font-weight: 700; }
+    .sc-tab .sc-tab-count {
+      font-size: 10.5px; background: #eaf1f8; color: #54718c; border-radius: 10px; padding: 1px 7px;
+    }
+    .sc-tab.active .sc-tab-count { background: #2d6a9f; color: #fff; }
+
+    .sc-table-wrap { overflow: auto; max-height: 560px; }
+    table.sc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .sc-table th {
+      position: sticky; top: 0; z-index: 1; background: #f6f9fc; color: #54718c;
+      text-align: left; font-weight: 600; padding: 10px 12px; white-space: nowrap;
+      border-bottom: 1px solid rgba(45,106,159,.12); cursor: pointer; user-select: none;
+    }
+    .sc-table th:hover { color: #2d6a9f; }
+    .sc-table th .sc-sort { font-size: 9px; margin-left: 3px; color: #9fb2c4; }
+    .sc-table td { padding: 10px 12px; border-bottom: 1px solid #eef2f6; vertical-align: middle; }
+    .sc-table tr:last-child td { border-bottom: none; }
+    .sc-table tbody tr:hover { background: #f8fbfe; }
+    .sc-domain { font-weight: 600; color: #0b2b44; }
+    .sc-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; color: #54718c; }
+    .sc-tag {
+      display: inline-block; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 20px; white-space: nowrap;
+    }
+    .sc-tag.green { background: #e7f6ed; color: #1a7f45; }
+    .sc-tag.orange { background: #fff2e0; color: #b56505; }
+    .sc-tag.red { background: #fdeaec; color: #c22a45; }
+    .sc-tag.gray { background: #eef2f6; color: #6b7f92; }
+    .sc-tag.blue { background: #e8f1fb; color: #1d5f9e; }
+    .sc-days { font-weight: 700; }
+    .sc-days.danger { color: #d03050; }
+    .sc-days.warn { color: #e07b16; }
+    .sc-days.ok { color: #1a7f45; }
+    .sc-expire-bar { height: 4px; border-radius: 3px; background: #eef2f6; margin-top: 5px; overflow: hidden; }
+    .sc-expire-bar > i { display: block; height: 100%; border-radius: 3px; }
+    .sc-empty { padding: 48px 16px; text-align: center; color: #9fb2c4; font-size: 13px; }
+    .sc-empty i { font-size: 28px; display: block; margin-bottom: 10px; color: #c8d5e0; }
+    .sc-footnote { font-size: 11px; color: #9fb2c4; padding: 8px 14px; border-top: 1px solid #eef2f6; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script id="page-template" type="text/x-template">
+    <div class="sc-page">
+      <div class="cdn-layout sc-layout">
+        <aside class="cdn-drawer nav-dir sc-account-dir">
+          <div class="nav-dir-head" @click.stop>
+            <span class="nav-dir-title">选择账号</span>
+          </div>
+          <div class="nav-dir-search" @click.stop>
+            <i class="fas fa-search"></i>
+            <input type="text" class="nav-dir-search-input" v-model="navDirKeyword" placeholder="输入账号名称 / ID 筛选" autocomplete="off" />
+            <button v-if="navDirKeyword" class="nav-dir-search-clear" type="button" title="清空" @click.stop="navDirKeyword = ''">✕</button>
+          </div>
+          <div class="cdn-drawer-title">筛选</div>
+          <button class="cdn-drawer-item" :class="{ active: !filters.account }" @click="selectAccount('')">全部证书</button>
+          <div class="cdn-drawer-group">阿里云</div>
+          <button v-for="a in filteredAccounts" :key="a.account_id" class="cdn-drawer-item sub-2" :class="{ active: filters.account === a.account_id }" @click="selectAccount(a.account_id)" :title="a.account_id">
+            {{ a.account_name }}（{{ a.site === 'cn' ? '国内站' : '国际站' }}）
+          </button>
+          <div v-if="!filteredAccounts.length" class="nav-dir-empty">无匹配账号</div>
+        </aside>
+
+        <div class="cdn-main sc-main">
+          <div class="sc-toolbar">
+            <div class="sc-title">
+              <i class="fas fa-lock sc-title-icon"></i>
+              <div>
+                <h1>SSL 证书管理</h1>
+                <div class="sc-sub">正式证书 · 个人测试证书 · 上传证书 · CSR 管理</div>
+              </div>
+              <span class="sc-proto-badge">阿里云 CAS · 实时查询</span>
+              <span class="sc-account-chip"><i class="fas fa-user-check"></i> {{ selectedAccountName }}</span>
+            </div>
+            <div class="sc-tools">
+              <input class="sc-input" v-model="filters.keyword" placeholder="搜索域名 / 证书名称" style="width:200px" />
+              <button class="sc-btn primary" @click="loadData()" :disabled="loading"><i class="fas fa-rotate" :class="{ 'fa-spin': loading }"></i> {{ loading ? '加载中' : '刷新' }}</button>
+            </div>
+          </div>
+
+          <div class="sc-summary">
+            <div class="sc-stat">
+              <span class="sc-stat-label">证书总数</span>
+              <span class="sc-stat-value">{{ accountScopedCertRows.length }}</span>
+            </div>
+            <div class="sc-stat">
+              <span class="sc-stat-label">30 天内到期</span>
+              <span class="sc-stat-value warn">{{ countDays(30) }}</span>
+            </div>
+            <div class="sc-stat">
+              <span class="sc-stat-label">已过期</span>
+              <span class="sc-stat-value danger">{{ countDays(0) }}</span>
+            </div>
+            <div class="sc-stat">
+              <span class="sc-stat-label">CSR 数量</span>
+              <span class="sc-stat-value">{{ accountScopedCsrRows.length }}</span>
+            </div>
+          </div>
+
+          <div class="sc-card">
+            <div class="sc-tabs">
+              <div v-for="t in tabs" :key="t.key" class="sc-tab" :class="{ active: activeTab === t.key }" @click="activeTab = t.key">
+                <i :class="t.icon"></i>{{ t.label }}
+                <span class="sc-tab-count">{{ rowsByTab(t.key).length }}</span>
+              </div>
+            </div>
+
+            <div class="sc-table-wrap">
+              <table class="sc-table" v-if="currentRows.length">
+                <thead>
+                  <tr>
+                    <th v-for="col in columns" :key="col.key" @click="sortBy(col.key)">
+                      {{ col.label }}<span class="sc-sort">{{ sortKey === col.key ? (sortAsc ? '▲' : '▼') : '↕' }}</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in currentRows" :key="row.id">
+                    <td class="sc-domain" :title="row.certName">{{ row.certName }}</td>
+                    <td class="sc-mono" :title="row.domain">{{ row.domain }}</td>
+                    <td>{{ row.account }}</td>
+                    <td><span class="sc-tag" :class="typeTagClass(row)">{{ row.certType }}</span></td>
+                    <td>{{ row.brand }}</td>
+                    <td class="sc-mono">{{ row.expireDate }}</td>
+                    <td>
+                      <span class="sc-days" :class="dayClass(row.daysLeft)">{{ row.daysLeft }} 天</span>
+                      <div class="sc-expire-bar"><i :style="{ width: barWidth(row.daysLeft), background: barColor(row.daysLeft) }"></i></div>
+                    </td>
+                    <td><span class="sc-tag" :class="statusTagClass(row.status)">{{ row.status }}</span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="sc-empty" v-else><i class="fas fa-inbox"></i>暂无数据</div>
+            </div>
+            <div class="sc-footnote">数据来源：阿里云数字证书管理服务 CAS（2020-04-07）ListCertificates / ListCsr，实时查询不落库；CSR 接口无到期时间与状态字段，表中以备用域名、密钥长度、私钥状态替代展示。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </script>
+
+  <script src="/assets/js/core.js?v=20261113a"></script>
+  <script src="/assets/js/pages/ssl-certificates.js?v=20261126c"></script>
+</body>
+</html>

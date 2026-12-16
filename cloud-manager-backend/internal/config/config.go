@@ -13,23 +13,54 @@ import (
 	// "gopkg.in/yaml.v3"
 )
 
+// init 只在进程启动时写入默认值。
+// Viper 的 SetDefault 会写内部 map，必须避免在每个请求里调用配置 getter 时重复写，
+// 否则并发请求会触发 fatal error: concurrent map writes。
+func init() {
+	viper.SetDefault("session.max_age_hours", 168)
+	viper.SetDefault("session.idle_timeout_hours", 24)
+
+	viper.SetDefault("bastion.enabled", true)
+	viper.SetDefault("bastion.max_sessions", 200)
+	viper.SetDefault("bastion.session_timeout", 30)
+	viper.SetDefault("bastion.default_ssh_port", 22)
+	viper.SetDefault("bastion.script_dir", "script-library")
+	viper.SetDefault("bastion.batch_max_concurrency", 20)
+	viper.SetDefault("bastion.batch_max_timeout_sec", 3600)
+	viper.SetDefault("bastion.batch_max_script_bytes", 32768)
+	viper.SetDefault("bastion.batch_max_output_bytes", 16384)
+	viper.SetDefault("bastion.batch_max_assets", 200)
+
+	viper.SetDefault("frontend.dir", "../cloud-manager-front")
+
+	viper.SetDefault("log.level", "info")
+	viper.SetDefault("log.path", "")
+	viper.SetDefault("log.max_age_days", 7)
+
+	viper.SetDefault("server.port", 8080)
+	viper.SetDefault("server.memory_limit_mb", 512)
+	viper.SetDefault("server.gc_percent", 50)
+	viper.SetDefault("server.read_timeout", 30)
+	viper.SetDefault("server.write_timeout", 60)
+	viper.SetDefault("server.idle_timeout", 120)
+}
+
 // ========== 配置结构体定义 ==========
 
 // 阿里云国内账号
 type AliyunAccount struct {
-	Name         string `yaml:"name"`
-	SecretID     string `yaml:"secret_id"`
-	SecretKey    string `yaml:"secret_key"`
+	Name      string `yaml:"name"`
+	SecretID  string `yaml:"secret_id"`
+	SecretKey string `yaml:"secret_key"`
 }
 
 type MysqlConfig struct {
-	Host string `yaml:"host"`
-	Port int `yaml:"port"`
-	User string `yaml:"user"`
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	User     string `yaml:"user"`
 	Password string `yaml:"password"`
-	DBname string `yaml:"dbname"`
+	DBname   string `yaml:"dbname"`
 }
-
 
 func GetmysqlConfig() MysqlConfig {
 	var config MysqlConfig
@@ -39,27 +70,35 @@ func GetmysqlConfig() MysqlConfig {
 	return config
 }
 
+// SessionConfig 登录会话策略
+type SessionConfig struct {
+	MaxAgeHours      int // 会话绝对有效期（小时）：token 到期后无论是否操作都失效
+	IdleTimeoutHours int // 无操作自动退出（小时）：前端守卫自动退出 + 服务端 HTTP 请求级空闲校验
+}
+
+func GetSessionConfig() SessionConfig {
+	return SessionConfig{
+		MaxAgeHours:      viper.GetInt("session.max_age_hours"),
+		IdleTimeoutHours: viper.GetInt("session.idle_timeout_hours"),
+	}
+}
+
 // BastionConfig 堡垒机配置
 type BastionConfig struct {
-	Enabled       bool
-	MaxSessions   int
-	SessionTimeout int // SSH 会话无操作自动断开时长（分钟），仅统计真实终端 I/O（输出/输入），不含心跳
-	DefaultSSHPort int // 资产未设置/SSH端口非法时的全局默认SSH端口（老数据与漏设资产兜底）
-	ScriptDir     string // 脚本库目录：放 .sh 与同名 .json 元数据，服务器丢文件进去自动发现
+	Enabled        bool
+	MaxSessions    int
+	SessionTimeout int    // SSH 会话无操作自动断开时长（分钟），仅统计真实终端 I/O（输出/输入），不含心跳
+	DefaultSSHPort int    // 资产未设置/SSH端口非法时的全局默认SSH端口（老数据与漏设资产兜底）
+	ScriptDir      string // 脚本库目录：放 .sh 与同名 .json 元数据，服务器丢文件进去自动发现
 }
 
 func GetBastionConfig() BastionConfig {
-	viper.SetDefault("bastion.enabled", true)
-	viper.SetDefault("bastion.max_sessions", 200)
-	viper.SetDefault("bastion.session_timeout", 30)
-	viper.SetDefault("bastion.default_ssh_port", 22)
-	viper.SetDefault("bastion.script_dir", "script-library")
 	return BastionConfig{
-		Enabled:       viper.GetBool("bastion.enabled"),
-		MaxSessions:   viper.GetInt("bastion.max_sessions"),
+		Enabled:        viper.GetBool("bastion.enabled"),
+		MaxSessions:    viper.GetInt("bastion.max_sessions"),
 		SessionTimeout: viper.GetInt("bastion.session_timeout"),
 		DefaultSSHPort: viper.GetInt("bastion.default_ssh_port"),
-		ScriptDir:     strings.TrimSpace(viper.GetString("bastion.script_dir")),
+		ScriptDir:      strings.TrimSpace(viper.GetString("bastion.script_dir")),
 	}
 }
 
@@ -73,11 +112,6 @@ type BatchConfig struct {
 }
 
 func GetBatchConfig() BatchConfig {
-	viper.SetDefault("bastion.batch_max_concurrency", 20)
-	viper.SetDefault("bastion.batch_max_timeout_sec", 3600)
-	viper.SetDefault("bastion.batch_max_script_bytes", 32768)
-	viper.SetDefault("bastion.batch_max_output_bytes", 16384)
-	viper.SetDefault("bastion.batch_max_assets", 200)
 	return BatchConfig{
 		MaxConcurrency: viper.GetInt("bastion.batch_max_concurrency"),
 		MaxTimeoutSec:  viper.GetInt("bastion.batch_max_timeout_sec"),
@@ -97,7 +131,6 @@ type FrontendConfig struct {
 // 相对路径以进程工作目录（systemd 的 WorkingDirectory）为基准。
 // 生产上若已由 Nginx 直接托管静态文件，此项仅在直连 :8080 或回滚时生效。
 func GetFrontendConfig() FrontendConfig {
-	viper.SetDefault("frontend.dir", "../cloud-manager-front")
 	dir := strings.TrimSpace(viper.GetString("frontend.dir"))
 	if v := strings.TrimSpace(os.Getenv("FRONTEND_DIR")); v != "" {
 		dir = v
@@ -116,9 +149,6 @@ type LogConfig struct {
 }
 
 func GetLogConfig() LogConfig {
-	viper.SetDefault("log.level", "info")
-	viper.SetDefault("log.path", "")
-	viper.SetDefault("log.max_age_days", 7)
 	return LogConfig{
 		Level:      viper.GetString("log.level"),
 		Path:       viper.GetString("log.path"),
@@ -137,12 +167,6 @@ type ServerConfig struct {
 }
 
 func GetServerConfig() ServerConfig {
-	viper.SetDefault("server.port", 8080)
-	viper.SetDefault("server.memory_limit_mb", 512)
-	viper.SetDefault("server.gc_percent", 50)
-	viper.SetDefault("server.read_timeout", 30)
-	viper.SetDefault("server.write_timeout", 60)
-	viper.SetDefault("server.idle_timeout", 120)
 	return ServerConfig{
 		Port:          viper.GetInt("server.port"),
 		MemoryLimitMB: viper.GetInt("server.memory_limit_mb"),
@@ -152,5 +176,3 @@ func GetServerConfig() ServerConfig {
 		IdleTimeout:   viper.GetInt("server.idle_timeout"),
 	}
 }
-
-

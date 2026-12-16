@@ -120,8 +120,6 @@ func CreateAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "创建成功", "data": account})
 }
 
-
-
 // GetAccountList 查询账号列表  GET /api/account?page=1&size=10&keyword=&platform=&site=
 func GetAccountList(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
@@ -173,7 +171,8 @@ func GetAccountList(c *gin.Context) {
 }
 
 // GetAccountByID 查询单个账号  GET /api/account/:id
-// 安全策略：AccessSecret 只返回脱敏值（前4+后4），不支持查看完整密钥
+// 安全策略：默认 AccessSecret 只返回脱敏值（前4+后4）；
+// 管理员显式传 reveal_secret=true 时返回完整值（路由已在 admin 组内）。
 // 修改密钥请通过 PUT /api/account/:id 直接覆盖
 func GetAccountByID(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
@@ -192,11 +191,16 @@ func GetAccountByID(c *gin.Context) {
 		return
 	}
 
-	// 解密后脱敏，不暴露完整密钥
+	// 解密后默认脱敏；管理员显式传 reveal_secret=true 才返回完整值
 	plainSecret, err := utils.Decrypt(account.AccessSecret)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "解密失败"})
 		return
+	}
+	secretValue := maskSecret(plainSecret)
+	if c.Query("reveal_secret") == "true" {
+		secretValue = plainSecret
+		logger.Info("cloud_account", "管理员查看完整 AccessSecret", "id", id, "account_id", account.AccountID)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -209,7 +213,7 @@ func GetAccountByID(c *gin.Context) {
 			"site":          account.Site,
 			"name":          account.Name,
 			"access_key":    account.AccessKey,
-			"access_secret": maskSecret(plainSecret),
+			"access_secret": secretValue,
 			"enabled":       account.Enabled,
 			"created_at":    account.CreatedAt,
 			"updated_at":    account.UpdatedAt,
@@ -337,10 +341,49 @@ func UpdateAccount(c *gin.Context) {
 		return
 	}
 
-	if err := models.DB.Model(&models.CloudAccount{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	tx := models.DB.Begin()
+	if tx.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "开启事务失败：" + tx.Error.Error()})
+		return
+	}
+	if err := tx.Model(&models.CloudAccount{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "更新失败：" + err.Error()})
 		return
 	}
+
+	// 账号改名/换平台/账号ID变化时，同步更新各资源表，避免 DNS 目录等区域仍显示旧名称
+	resourceUpdates := map[string]interface{}{}
+	if v, ok := updates["name"]; ok {
+		resourceUpdates["account_name"] = v
+	}
+	if v, ok := updates["platform"]; ok {
+		resourceUpdates["platform"] = v
+	}
+	matchAccountID := accountID
+	if v, ok := updates["account_id"]; ok {
+		matchAccountID = existing.AccountID
+		resourceUpdates["account_id"] = v
+	}
+	if len(resourceUpdates) > 0 {
+		for _, table := range []string{"domains", "dns_domains", "ecs_instances", "cdn_domains"} {
+			if err := tx.Table(table).Where("account_id = ?", matchAccountID).Updates(resourceUpdates).Error; err != nil {
+				tx.Rollback()
+				c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "同步资源表账号信息失败：" + err.Error()})
+				return
+			}
+		}
+	}
+	if err := tx.Commit().Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "提交失败：" + err.Error()})
+		return
+	}
+	newName := existing.Name
+	if v, ok := updates["name"]; ok {
+		newName = fmt.Sprint(v)
+	}
+	logger.Info("cloud_account", "账号信息变更已同步到资源表", "id", id,
+		"old_name", existing.Name, "new_name", newName, "account_id", accountID)
 
 	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "更新成功", "data": gin.H{"account_id": accountID}})
 }

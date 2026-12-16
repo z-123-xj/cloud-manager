@@ -93,7 +93,19 @@ func UpdateRecordHandler(c *gin.Context) {
 	if req.Line == "default" && current.Line != "" {
 		// 保持当前线路
 	}
-	if req.Priority == 0 {
+	if req.Type == "MX" {
+		if req.Priority <= 0 {
+			if current.Priority > 0 {
+				req.Priority = current.Priority
+			} else {
+				req.Priority = 10
+			}
+		}
+		if req.Priority > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "MX 优先级必须是 1~65535 的整数"})
+			return
+		}
+	} else if req.Priority == 0 {
 		req.Priority = current.Priority
 	}
 
@@ -138,7 +150,7 @@ func UpdateRecordHandler(c *gin.Context) {
 		request.TTL = common.Uint64Ptr(uint64(req.TTL))
 		request.Weight = common.Uint64Ptr(uint64(req.Weight))
 
-		if req.Type == "MX" && req.Priority > 0 {
+		if req.Type == "MX" {
 			request.MX = common.Uint64Ptr(uint64(req.Priority))
 		}
 		if req.Remark != "" {

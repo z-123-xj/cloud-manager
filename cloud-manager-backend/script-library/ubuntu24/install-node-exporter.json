@@ -1,0 +1,49 @@
+{
+  "name": "安装Node Exporter",
+  "category": "ubuntu24",
+  "description": "批量只选中要安装监控的主机，不需要选中 Prometheus 节点。PROM_NODE 填 Prometheus 节点 IP，批量完成后后端用该资产上次连接的凭证自动写入 node_targets.yml。已装跳过，写入自动去重",
+  "shell": "bash",
+  "timeout_sec": 600,
+  "concurrency": 5,
+  "params": [
+    {
+      "key": "ACTION",
+      "label": "install=安装并注册 / uninstall=从Prometheus注销，不卸载本机exporter",
+      "type": "select",
+      "default": "install",
+      "required": true,
+      "options": [
+        "install",
+        "uninstall"
+      ],
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "NETWORK",
+      "label": "注册IP类型（public=公网IP / private=内网IP）",
+      "type": "select",
+      "default": "private",
+      "required": true,
+      "options": [
+        "public",
+        "private"
+      ],
+      "regex": "",
+      "min": null,
+      "max": null
+    },
+    {
+      "key": "PROM_NODE",
+      "label": "Prometheus节点IP（无需选中该资产，批量完成后后端自动连接写入targets；留空则不注册）",
+      "type": "text",
+      "default": "47.57.237.221",
+      "required": false,
+      "options": null,
+      "regex": "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}$",
+      "min": null,
+      "max": null
+    }
+  ]
+}

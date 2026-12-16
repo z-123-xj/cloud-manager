@@ -1,0 +1,43 @@
+{
+  "name": "安装 Redis 8",
+  "category": "ubuntu24",
+  "description": "Ubuntu 24.04 源码编译安装 Redis 8.0.2，按起始端口连续创建多个 systemd 实例，配置与单元文件全部内联生成。版本、运行用户、安装目录、监听地址固定写死，仅暴露起始端口/实例数/最大内存三个参数。",
+  "shell": "bash",
+  "timeout_sec": 1800,
+  "concurrency": 3,
+  "params": [
+    {
+      "key": "redis_start_port",
+      "label": "Redis 起始端口",
+      "type": "number",
+      "default": "4601",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1024,
+      "max": 65535
+    },
+    {
+      "key": "redis_initialize_number",
+      "label": "实例数量",
+      "type": "number",
+      "default": "8",
+      "required": true,
+      "options": null,
+      "regex": "",
+      "min": 1,
+      "max": 64
+    },
+    {
+      "key": "mem_size",
+      "label": "单实例最大内存（如 1024mb / 2gb）",
+      "type": "text",
+      "default": "1024mb",
+      "required": true,
+      "options": null,
+      "regex": "^[0-9]+(mb|gb)$",
+      "min": null,
+      "max": null
+    }
+  ]
+}
