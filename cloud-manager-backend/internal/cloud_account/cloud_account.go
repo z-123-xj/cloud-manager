@@ -388,6 +388,47 @@ func UpdateAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "更新成功", "data": gin.H{"account_id": accountID}})
 }
 
+// accountResourceTables 删除账号时需要一并清理的资源表（按 account_id 关联）
+var accountResourceTables = []string{
+	"ecs_instances", "domains", "dns_domains", "cdn_domains",
+	"resource_packages", "resource_package_usage",
+}
+
+// GetAccountResourceCount 查询账号名下各资源表条数，供前端删除前提示  GET /api/account/:id/resource-count
+func GetAccountResourceCount(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"code": 400, "msg": "无效的ID"})
+		return
+	}
+	var acc models.CloudAccount
+	if err := models.DB.Where("id = ?", id).First(&acc).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"code": 404, "msg": "账号不存在"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "查询失败"})
+		return
+	}
+
+	counts := make(map[string]int64, len(accountResourceTables))
+	var total int64
+	for _, table := range accountResourceTables {
+		var n int64
+		if err := models.DB.Table(table).Where("account_id = ?", acc.AccountID).Count(&n).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "统计资源失败(" + table + ")：" + err.Error()})
+			return
+		}
+		counts[table] = n
+		total += n
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"code": 0,
+		"msg":  "success",
+		"data": gin.H{"counts": counts, "total": total},
+	})
+}
+
 // DeleteAccount 删除账号  DELETE /api/account/:id
 func DeleteAccount(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
@@ -407,12 +448,31 @@ func DeleteAccount(c *gin.Context) {
 		return
 	}
 
-	if err := models.DB.Where("id = ?", id).Delete(&models.CloudAccount{}).Error; err != nil {
+	// 账号下的资源一并删除（按业务 account_id 关联），与账号本身放在同一事务里，避免留下孤儿数据
+	tx := models.DB.Begin()
+	if tx.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "开启事务失败：" + tx.Error.Error()})
+		return
+	}
+	// 只删真正按账号隔离的资源表；cloud_accounts 自身最后按主键删除
+	for _, table := range accountResourceTables {
+		if err := tx.Table(table).Where("account_id = ?", existing.AccountID).Delete(nil).Error; err != nil {
+			tx.Rollback()
+			c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "删除账号资源失败(" + table + ")：" + err.Error()})
+			return
+		}
+	}
+	if err := tx.Where("id = ?", id).Delete(&models.CloudAccount{}).Error; err != nil {
+		tx.Rollback()
 		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "删除失败：" + err.Error()})
 		return
 	}
+	if err := tx.Commit().Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"code": 500, "msg": "提交失败：" + err.Error()})
+		return
+	}
 
-	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "删除成功"})
+	c.JSON(http.StatusOK, gin.H{"code": 0, "msg": "删除成功，已同时清理该账号下的资源"})
 }
 
 // SyncAccountRequest 按需同步请求：指定要同步的资源类型（可多选）

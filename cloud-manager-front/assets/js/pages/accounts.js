@@ -148,7 +148,33 @@
       }
 
       async function deleteAccount(item) {
-        if (!confirm('确定删除账号 "' + item.name + '" 吗？此操作不可撤销。')) return;
+        // 删除前先查该账号下的资源数量，给出明确提示（资源会一并删除）
+        let tip = '确定删除账号 "' + item.name + '" 吗？此操作不可撤销。';
+        try {
+          const res = await authFetch('/api/account/' + item.id + '/resource-count');
+          const json = await res.json();
+          if (json.code === 0) {
+            const d = json.data || {};
+            const total = Number(d.total) || 0;
+            const c = d.counts || {};
+            const parts = [];
+            const label = {
+              ecs_instances: '云服务器', domains: '域名', dns_domains: 'DNS域名',
+              cdn_domains: 'CDN域名', resource_packages: '资源包', resource_package_usage: '用量记录',
+            };
+            Object.keys(label).forEach(k => {
+              if (Number(c[k]) > 0) parts.push(label[k] + ' ' + c[k]);
+            });
+            if (total > 0) {
+              tip = '确定删除账号 "' + item.name + '" 吗？\n\n' +
+                '该账号下有 ' + total + ' 条资源数据，删除后会一并清除：\n' +
+                parts.join('、') + '\n\n此操作不可撤销。';
+            } else {
+              tip = '确定删除账号 "' + item.name + '" 吗？该账号下没有资源数据。此操作不可撤销。';
+            }
+          }
+        } catch (e) { /* 统计失败仍继续走普通确认 */ }
+        if (!confirm(tip)) return;
         try {
           const res = await authFetch('/api/account/' + item.id, { method: 'DELETE' });
           const json = await res.json();

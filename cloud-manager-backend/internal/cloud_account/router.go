@@ -8,6 +8,7 @@ func AccountRouter(r *gin.RouterGroup) {
 		group.GET("/", GetAccountList)
 		group.POST("/", CreateAccount)
 		group.GET("/:id", GetAccountByID)
+		group.GET("/:id/resource-count", GetAccountResourceCount)
 		group.PUT("/:id", UpdateAccount)
 		group.DELETE("/:id", DeleteAccount)
 	}
